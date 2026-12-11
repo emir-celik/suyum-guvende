@@ -1,0 +1,7 @@
+.env
+.env.*
+data/suyum.sqlite
+data/*.sqlite
+data/*.sqlite-*
+.DS_Store
+Thumbs.db
