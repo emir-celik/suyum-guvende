@@ -1,18 +1,25 @@
 @echo off
-chcp 65001 >nul
 setlocal EnableDelayedExpansion
 title SuyumGuvende - Manisa Akilli Su Yonetim Platformu
 cd /d "%~dp0"
 
 echo ============================================================
-echo   SuyumGuvende — Manisa Akıllı Su Yönetim Platformu
+echo   SuyumGuvende - Manisa Akilli Su Yonetim Platformu
 echo ============================================================
 echo.
+
+if not exist "router.php" (
+    echo [HATA] router.php bulunamadi!
+    echo Lutfen ZIP dosyasini bir klasore cikarttiktan sonra calistirin.
+    echo.
+    pause
+    exit /b 1
+)
 
 set "PHP_EXE="
 
 where php >nul 2>nul
-if %ERRORLEVEL% EQU 0 (
+if !ERRORLEVEL! EQU 0 (
     for /f "delims=" %%P in ('where php') do (
         if not defined PHP_EXE set "PHP_EXE=%%P"
     )
@@ -43,9 +50,9 @@ if not defined PHP_EXE if exist "%LOCALAPPDATA%\Programs\php\php.exe" set "PHP_E
 if not defined PHP_EXE if exist "%USERPROFILE%\scoop\apps\php\current\php.exe" set "PHP_EXE=%USERPROFILE%\scoop\apps\php\current\php.exe"
 
 if not defined PHP_EXE (
-    echo [HATA] Sistemde PHP bulunamadı!
+    echo [HATA] Sistemde PHP bulunamadi!
     echo.
-    echo Lütfen aşağıdakilerden birini kurun veya PHP klasörünü PATH'e ekleyin:
+    echo Lutfen asagidakilerden birini kurun veya PHP klasorunu PATH'e ekleyin:
     echo   - XAMPP   ^(C:\xampp\php\php.exe^)
     echo   - WAMP64  ^(C:\wamp64\bin\php\...^)
     echo   - Laragon ^(C:\laragon\bin\php\...^)
@@ -55,42 +62,43 @@ if not defined PHP_EXE (
     exit /b 1
 )
 
-echo [OK] PHP bulundu: "%PHP_EXE%"
+echo [OK] PHP bulundu: "!PHP_EXE!"
 
 set "PHP_ARGS="
-"%PHP_EXE%" -m 2>nul | findstr /i "pdo_sqlite" >nul
-if %ERRORLEVEL% NEQ 0 (
-    for %%I in ("%PHP_EXE%") do set "PHP_DIR=%%~dpI"
+"!PHP_EXE!" -m 2>nul | findstr /i "pdo_sqlite" >nul
+if !ERRORLEVEL! NEQ 0 (
+    for %%I in ("!PHP_EXE!") do set "PHP_DIR=%%~dpI"
     set "PHP_ARGS=-d extension_dir="!PHP_DIR!ext" -d extension=pdo_sqlite -d extension=sqlite3"
-    echo [BILGI] pdo_sqlite eklentisi geçici olarak etkinleştiriliyor...
+    echo [BILGI] pdo_sqlite eklentisi gecici olarak etkinlestiriliyor...
 )
 
 if not exist "data" mkdir "data"
 
 set "PORT=8000"
 netstat -ano 2>nul | findstr /r /c:":8000 .*LISTENING" >nul
-if %ERRORLEVEL% EQU 0 (
+if !ERRORLEVEL! EQU 0 (
     set "PORT=8080"
     netstat -ano 2>nul | findstr /r /c:":8080 .*LISTENING" >nul
-    if !ERRORLEVEL! EQU 0 set "PORT=8088"
-    echo [BILGI] 8000 portu dolu olduğu için !PORT! portu seçildi.
+    if !ERRORLEVEL! EQU 0 (
+        set "PORT=8088"
+        netstat -ano 2>nul | findstr /r /c:":8088 .*LISTENING" >nul
+        if !ERRORLEVEL! EQU 0 set "PORT=8888"
+    )
+    echo [BILGI] 8000 portu dolu oldugu icin !PORT! portu secildi.
 )
 
-echo [OK] Uygulama adresi: http://localhost:%PORT%
-echo [BILGI] Demo Belediye Girişi : belediye / belediye123
-echo [BILGI] Demo Yönetici Girişi : admin / admin123
-echo [BILGI] Durdurmak için bu pencereyi kapatın veya Ctrl+C tuşlarına basın.
+echo [OK] Uygulama adresi      : http://localhost:!PORT!
+echo [BILGI] Belediye Girisi   : belediye / belediye123
+echo [BILGI] Yonetici Girisi   : admin / admin123
+echo [BILGI] Durdurmak icin bu pencereyi kapatin veya Ctrl+C tuslarina basin.
 echo.
 
 if /i not "%~1"=="--no-browser" (
-    start "" cmd /c "timeout /t 1 /nobreak >nul & start "" http://localhost:%PORT%"
+    start "" "http://localhost:!PORT!"
 )
 
-"%PHP_EXE%" %PHP_ARGS% -S localhost:%PORT% router.php
+"!PHP_EXE!" !PHP_ARGS! -S localhost:!PORT! router.php
 
-if %ERRORLEVEL% NEQ 0 (
-    echo.
-    echo [HATA] Sunucu başlatılırken bir sorun oluştu.
-    pause
-    exit /b %ERRORLEVEL%
-)
+echo.
+echo [BILGI] Sunucu durdu. Cikmak icin bir tusa basin...
+pause >nul
