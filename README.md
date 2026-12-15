@@ -200,11 +200,11 @@ Veritabanı **SQLite (`data/suyum.sqlite`)** üzerinde çalışır; eşzamanlı 
 ```mermaid
 erDiagram
     Kullanici ||--o{ DogrulamaKodu : "ON DELETE CASCADE"
-    Kullanici ||--o{ leak_reports : "GuncelleyenId"
-    Ilce ||--|{ Mahalle : "IlceId"
+    Kullanici |o--o{ leak_reports : "GuncelleyenId (mantiksal FK)"
+    Ilce ||--o{ Mahalle : "IlceId"
     Mahalle ||--o{ HaneTuketim : "MahalleId"
     Mahalle ||--o{ HasatSimulasyonu : "MahalleId"
-    Mahalle ||--o{ leak_reports : "MahalleId"
+    Mahalle |o--o{ leak_reports : "MahalleId (mantiksal FK)"
     leak_reports ||--o{ KacakFotograf : "ON DELETE CASCADE"
 
     Kullanici {
@@ -268,8 +268,8 @@ erDiagram
 
     leak_reports {
         TEXT id PK
-        TEXT district
         TEXT neighborhood
+        TEXT district
         TEXT street
         TEXT description
         TEXT severity "low | medium | high"
@@ -278,21 +278,21 @@ erDiagram
         REAL lng
         TEXT delete_token_hash
         TEXT status "received | reviewing | resolved"
+        TEXT created_at
+        TEXT updated_at
+        INTEGER MahalleId
+        INTEGER GuncelleyenId
         INTEGER stage "1..4"
         TEXT assigned_team
         TEXT stage_note
         TEXT stage_history
-        INTEGER MahalleId
-        INTEGER GuncelleyenId
-        TEXT created_at
-        TEXT updated_at
     }
 
     KacakFotograf {
         INTEGER FotografId PK
         TEXT IhbarId FK
         TEXT DosyaAdi
-        TEXT MimeTuru "jpeg | png | webp"
+        TEXT MimeTuru "image/jpeg | image/png | image/webp"
         TEXT VeriUrl
         TEXT OlusturmaTarihi
     }
@@ -303,6 +303,7 @@ erDiagram
 - **`Mahalle`:** `UNIQUE (IlceId, Ad)` ile aynı ilçede mükerrer mahalle kaydı önlenirken farklı ilçelerde aynı isimli mahallelere izin verilir; enlem/boylam değerleri `CHECK` kısıtıyla doğrulanır.
 - **`HaneTuketim`:** `UNIQUE (HaneNo, Zaman)` kısıtı ve `ON CONFLICT(HaneNo, Zaman) DO UPDATE` (upsert) yapısıyla aynı saate ait mükerrer sayaç verisi temiz şekilde güncellenir.
 - **`DogrulamaKodu` & `KacakFotograf`:** `ON DELETE CASCADE` sayesinde kullanıcı veya ihbar silindiğinde bağlı kodlar ve fotoğraflar yetim kayıt bırakmadan otomatik temizlenir.
+- **`leak_reports`:** `MahalleId` ve `GuncelleyenId` alanları veritabanında fiziksel `REFERENCES` kısıtı olmadan nullable **mantıksal FK** olarak tutulur; uygulama katmanı (`api/index.php`) tarafından doldurulur. `stage`, `assigned_team`, `stage_note` ve `stage_history` sütunları mevcut veritabanları için `ensureLeakReportStageColumns()` ile sonradan eklenir.
 
 ---
 
