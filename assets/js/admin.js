@@ -20,25 +20,73 @@
       stage: 1,
       title: '1. İhbar Alındı & Doğrulama',
       shortTitle: 'Alındı',
-      desc: 'Vatandaş bildirimi sisteme kaydedildi; konum, mahalle ve önem derecesi doğrulandı.',
+      icon: 'clipboard-check',
+      unit: 'SCADA & Çağrı Komuta Merkezi',
+      eta: '0–15 dk',
+      desc: 'Vatandaş bildirimi sisteme kaydedildi; GPS konumu, mahalle hattı ve çevredeki basınç sensörleri doğrulanarak aciliyet puanı atanıyor.',
+      checklist: [
+        'GPS koordinatı ve şebeke boru hattı eşleştirmesi',
+        'Mükerrer ihbar ve basınç düşüşü kontrolü',
+        'İlgili ilçe ekibine iş emri açılması',
+      ],
+      quickNotes: [
+        'Konum doğrulandı, iş emri açıldı.',
+        'SCADA basınç düşüşü tespit edildi, yüksek öncelik verildi.',
+      ],
     },
     {
       stage: 2,
       title: '2. Saha Ekibi Sevk & Tespit',
       shortTitle: 'Ekip Sevk',
-      desc: 'MASKİ arıza ekibi bölgeye yönlendirildi; akustik dinleme ve basınç ölçümü ile sızıntı noktası belirleniyor.',
+      icon: 'truck',
+      unit: 'İlçe Arıza & Akustik Tespit Ekibi',
+      eta: '15–45 dk',
+      desc: 'MASKİ mobil arıza ekibi bölgeye yönlendirildi; akustik yer dinleme cihazı ve hat basınç ölçümü ile sızıntının tam noktası belirleniyor.',
+      checklist: [
+        'Mobil arıza aracı ve ekipmanın sahaya sevki',
+        'Akustik dinleme ile yeraltı boru çatlağının noktasal tespiti',
+        'Kazı öncesi trafik ve çevre emniyet şeridi hazırlığı',
+      ],
+      quickNotes: [
+        'Ekip bölgeye sevk edildi, akustik tespit sürüyor.',
+        'Ana hat branşman bağlantısında sızıntı tespit edildi.',
+      ],
     },
     {
       stage: 3,
       title: '3. Hat İzolasyonu & Onarım',
       shortTitle: 'Onarım',
-      desc: 'Vana izolasyonu, kazı ve boru/conta değişimi yapılıyor; şebeke basıncı kademeli olarak dengeleniyor.',
+      icon: 'wrench',
+      unit: 'Ana İsale & Şebeke Bakım Timi',
+      eta: '1–3 saat',
+      desc: 'Bölgesel hat vanaları izole edildi. Kazı, hasarlı boru/kelepçe veya conta değişimi ile kaynak işlemleri yürütülüyor.',
+      checklist: [
+        'Bölgesel hat vanalarının izole edilip su kaybının kesilmesi',
+        'Hasarlı boru/conta değişimi ve kelepçe montajı',
+        'Kademeli dolum ve hat içi hava tahliyesi',
+      ],
+      quickNotes: [
+        'Vana kapatıldı, hasarlı boru değişimi devam ediyor.',
+        'Kelepçe ve conta yenilendi, kademeli doluma geçiliyor.',
+      ],
     },
     {
       stage: 4,
       title: '4. Basınç Testi & Çözüldü',
       shortTitle: 'Çözüldü',
-      desc: 'Onarım sonrası hat basınç testi başarılı, kaçak durduruldu ve ihbar çözüldü olarak kapatıldı.',
+      icon: 'check-circle-2',
+      unit: 'Kalite Kontrol & Basınç Test Birimi',
+      eta: '15–30 dk',
+      desc: 'Onarım sonrası hat basınç ve sızdırmazlık testi başarıyla tamamlandı. Şebeke debisi normale döndü ve ihbar kapatıldı.',
+      checklist: [
+        'Hat basınç ve sızdırmazlık testinin onaylanması',
+        'Şebeke debisi ve gece akışının normale dönmesi',
+        'Yüzey dolgu/temizlik kaydı ile ihbarın kapatılması',
+      ],
+      quickNotes: [
+        'Basınç testi başarılı, şebeke normale döndü.',
+        'Onarım ve saha temizliği tamamlandı, ihbar kapatıldı.',
+      ],
     },
   ];
 
@@ -176,6 +224,10 @@
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     state.subTab === 'users' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
                   }">Kullanıcılar (${state.users.length})</button>
+                <button type="button" data-adm-tab="cost"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    state.subTab === 'cost' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
+                  }">Su Maliyeti</button>
               </div>
               <button type="button" id="adm-btn-refresh" title="Yenile"
                 class="p-2 rounded-xl border border-line bg-surface-2 text-ink-2 hover:text-ink cursor-pointer">
@@ -199,6 +251,10 @@
       if (state.subTab === 'balance' && !state.loading) {
         initBalanceChart();
       }
+      if (state.subTab === 'cost' && !state.loading && window.SuyumCost) {
+        const mount = document.getElementById('adm-cost-mount');
+        if (mount) window.SuyumCost.renderCostModule(mount);
+      }
 
       if (focusInfo && focusInfo.id) {
         const el = document.getElementById(focusInfo.id);
@@ -214,6 +270,7 @@
     function renderTabBody() {
       if (state.subTab === 'queue') return renderQueueTab();
       if (state.subTab === 'balance') return renderBalanceTab();
+      if (state.subTab === 'cost') return '<div id="adm-cost-mount"></div>';
       return renderUsersTab();
     }
 
@@ -371,7 +428,7 @@
                   return `
                     <button type="button" data-pick-stage="${st.stage}" class="relative z-10 flex flex-col items-center gap-2 w-1/4 cursor-pointer group">
                       <div class="w-10 h-10 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all ${bubbleCls}">
-                        ${isDone && !isSelected ? '<i data-lucide="check" class="w-4 h-4"></i>' : st.stage}
+                        ${isDone && !isSelected ? '<i data-lucide="check" class="w-4 h-4"></i>' : `<i data-lucide="${st.icon}" class="w-4 h-4"></i>`}
                       </div>
                       <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${
                         isSelected ? 'bg-accent-soft text-accent border border-accent-line' : isDone ? 'text-ok' : 'text-ink-3'
@@ -381,9 +438,25 @@
                 }).join('')}
               </div>
 
-              <div class="rounded-2xl border border-accent-line bg-accent-soft px-4 py-3 text-xs text-ink-2">
-                <strong class="text-ink block mb-0.5">${esc(activeStageInfo.title)}</strong>
-                ${esc(activeStageInfo.desc)}
+              <div class="rounded-2xl border border-accent-line bg-accent-soft p-4 space-y-2.5 text-xs text-ink-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <strong class="text-sm text-ink">${esc(activeStageInfo.title)}</strong>
+                  <span class="px-2.5 py-0.5 rounded-full bg-surface border border-line text-[11px] font-semibold text-ink-2">
+                    ${esc(activeStageInfo.unit)} · ${esc(activeStageInfo.eta)}
+                  </span>
+                </div>
+                <p class="leading-relaxed">${esc(activeStageInfo.desc)}</p>
+                <div class="rounded-xl bg-surface border border-line p-2.5 space-y-1">
+                  <div class="text-[10px] font-bold uppercase tracking-wide text-ink-3">Aşama Kontrol Adımları</div>
+                  <ul class="space-y-1 text-[11px] text-ink-2">
+                    ${activeStageInfo.checklist.map((step, i) => `
+                      <li class="flex items-start gap-2">
+                        <span class="mt-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-accent-soft text-accent border border-accent-line text-[10px] font-bold shrink-0">${i + 1}</span>
+                        <span>${esc(step)}</span>
+                      </li>
+                    `).join('')}
+                  </ul>
+                </div>
               </div>
             </div>
 
@@ -401,6 +474,15 @@
                   <input id="adm-stage-note" type="text" value="${esc(state.draftNote)}" placeholder="Örn: Ekip sevk edildi, conta değişimi yapılıyor..."
                     class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                 </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] font-semibold text-ink-3">Hızlı Not:</span>
+                ${activeStageInfo.quickNotes.map((qn) => `
+                  <button type="button" data-quick-note="${esc(qn)}"
+                    class="px-2.5 py-1 rounded-full border border-line bg-surface-2 hover:bg-muted text-[11px] text-ink-2 cursor-pointer">
+                    + ${esc(qn)}
+                  </button>
+                `).join('')}
               </div>
 
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -608,6 +690,14 @@
       });
       document.getElementById('adm-stage-team')?.addEventListener('change', (e) => { state.draftTeam = e.target.value; });
       document.getElementById('adm-stage-note')?.addEventListener('input', (e) => { state.draftNote = e.target.value; });
+      container.querySelectorAll('[data-quick-note]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.getAttribute('data-quick-note') || '';
+          state.draftNote = val;
+          const inp = document.getElementById('adm-stage-note');
+          if (inp) inp.value = val;
+        });
+      });
       document.getElementById('adm-next-stage')?.addEventListener('click', () => {
         const rep = state.reports.find((r) => r.id === state.modalReportId);
         const cur = rep?.stage || 1;
@@ -646,6 +736,12 @@
 
       // Balance & Users
       document.getElementById('adm-bal-search')?.addEventListener('input', (e) => { state.balanceSearch = e.target.value; draw({ id: 'adm-bal-search', pos: e.target.selectionStart }); });
+      container.querySelectorAll('input[id^="bal-sup-"], input[id^="bal-mea-"]').forEach((inp) => {
+        inp.addEventListener('focus', () => { if (inp.value === '0') inp.value = ''; });
+        inp.addEventListener('input', (e) => {
+          if (/^0+\d/.test(e.target.value)) e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
+        });
+      });
       container.querySelectorAll('[data-save-bal]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const name = btn.getAttribute('data-save-bal');

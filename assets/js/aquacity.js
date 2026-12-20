@@ -669,6 +669,26 @@
       `;
     }
 
+    function simSliderTrack(val, min, max, colorVar = 'var(--accent-solid)') {
+      const pct = Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
+      return `background: linear-gradient(to right, ${colorVar} 0%, ${colorVar} ${pct}%, var(--muted) ${pct}%, var(--muted) 100%)`;
+    }
+
+    function syncSimPresetButtons() {
+      container.querySelectorAll('[data-sim-preset]').forEach((btn) => {
+        const p = SCENARIO_PRESETS[btn.getAttribute('data-sim-preset')];
+        const isAct = Boolean(
+          p &&
+          Math.abs(state.pressureReductionBar - p.pressureReductionBar) < 0.01 &&
+          state.rainHarvestAdoptionPercent === p.rainHarvestAdoptionPercent &&
+          state.smartMeterCoveragePercent === p.smartMeterCoveragePercent
+        );
+        btn.className = `px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+          isAct ? 'bg-accent-solid text-white shadow-soft' : 'text-ink-2 hover:text-ink hover:bg-muted'
+        }`;
+      });
+    }
+
     function updateSimulatorLive() {
       const lblP = document.getElementById('sim-lbl-pressure');
       const lblR = document.getElementById('sim-lbl-rain');
@@ -676,6 +696,14 @@
       if (lblP) lblP.textContent = `-${state.pressureReductionBar.toFixed(1)} Bar`;
       if (lblR) lblR.textContent = `%${state.rainHarvestAdoptionPercent} Hane`;
       if (lblS) lblS.textContent = `%${state.smartMeterCoveragePercent} Kapsama`;
+
+      const slP = document.getElementById('sim-sl-pressure');
+      const slR = document.getElementById('sim-sl-rain');
+      const slS = document.getElementById('sim-sl-smart');
+      if (slP) slP.style.cssText = simSliderTrack(state.pressureReductionBar, 0.2, 1.8, 'var(--accent-solid)');
+      if (slR) slR.style.cssText = simSliderTrack(state.rainHarvestAdoptionPercent, 5, 50, 'var(--ok-solid)');
+      if (slS) slS.style.cssText = simSliderTrack(state.smartMeterCoveragePercent, 10, 100, 'var(--info-solid)');
+      syncSimPresetButtons();
 
       const panel = document.getElementById('sim-results-panel');
       if (panel) {
@@ -709,15 +737,17 @@
               <div class="flex flex-col gap-1.5 w-full lg:w-auto">
                 <span class="text-[11px] font-bold tracking-wider text-ink-3 uppercase">Hazır senaryolar:</span>
                 <div class="flex flex-wrap items-center gap-1.5 bg-surface-2 p-1.5 rounded-xl border border-line">
-                  <button type="button" data-sim-preset="quick" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-ink-2 hover:text-ink hover:bg-muted transition-all cursor-pointer">
-                    Hızlı basınç yönetimi
-                  </button>
-                  <button type="button" data-sim-preset="drought" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-ink-2 hover:text-ink hover:bg-muted transition-all cursor-pointer">
-                    Kuraklık senaryosu
-                  </button>
-                  <button type="button" data-sim-preset="smart2030" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-ink-2 hover:text-ink hover:bg-muted transition-all cursor-pointer">
-                    2030 hedef senaryosu
-                  </button>
+                  ${[
+                    { key: 'quick', label: 'Hızlı basınç yönetimi' },
+                    { key: 'drought', label: 'Kuraklık senaryosu' },
+                    { key: 'smart2030', label: '2030 hedef senaryosu' },
+                  ].map((item) => {
+                    const p = SCENARIO_PRESETS[item.key];
+                    const isAct = Math.abs(state.pressureReductionBar - p.pressureReductionBar) < 0.01 &&
+                      state.rainHarvestAdoptionPercent === p.rainHarvestAdoptionPercent &&
+                      state.smartMeterCoveragePercent === p.smartMeterCoveragePercent;
+                    return `<button type="button" data-sim-preset="${item.key}" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${isAct ? 'bg-accent-solid text-white shadow-soft' : 'text-ink-2 hover:text-ink hover:bg-muted'}">${item.label}</button>`;
+                  }).join('')}
                 </div>
               </div>
             </div>
@@ -737,7 +767,8 @@
                   <span id="sim-lbl-pressure" class="font-semibold text-accent text-sm">-${state.pressureReductionBar.toFixed(1)} Bar</span>
                 </div>
                 <input id="sim-sl-pressure" type="range" aria-label="Gece şebeke basınç düşürme (bar)" min="0.2" max="1.8" step="0.1" value="${state.pressureReductionBar}"
-                  class="w-full h-2 bg-muted rounded-lg appearance-none cursor-pointer accent-cyan-600" />
+                  style="${simSliderTrack(state.pressureReductionBar, 0.2, 1.8, 'var(--accent-solid)')}"
+                  class="w-full" />
                 <p class="text-[11px] text-ink-3 leading-tight">
                   Gece 00:00-05:00 arasında basıncı kısarak boru çatlak debisini ve patlama frekansını doğrudan düşürür.
                 </p>
@@ -749,7 +780,8 @@
                   <span id="sim-lbl-rain" class="font-semibold text-ok text-sm">%${state.rainHarvestAdoptionPercent} Hane</span>
                 </div>
                 <input id="sim-sl-rain" type="range" aria-label="Çatı yağmur hasadı katılımı (yüzde)" min="5" max="50" step="5" value="${state.rainHarvestAdoptionPercent}"
-                  class="w-full h-2 bg-muted rounded-lg appearance-none cursor-pointer accent-emerald-600" />
+                  style="${simSliderTrack(state.rainHarvestAdoptionPercent, 5, 50, 'var(--ok-solid)')}"
+                  class="w-full" />
                 <p class="text-[11px] text-ink-3 leading-tight">
                   Manisa'daki binalarda yağmur hasadı zorunluluğu ile şehir şebekesinden çekilen suyu ikame eder.
                 </p>
@@ -761,7 +793,8 @@
                   <span id="sim-lbl-smart" class="font-semibold text-info text-sm">%${state.smartMeterCoveragePercent} Kapsama</span>
                 </div>
                 <input id="sim-sl-smart" type="range" aria-label="Akıllı sayaç kapsaması (yüzde)" min="10" max="100" step="5" value="${state.smartMeterCoveragePercent}"
-                  class="w-full h-2 bg-muted rounded-lg appearance-none cursor-pointer accent-blue-600" />
+                  style="${simSliderTrack(state.smartMeterCoveragePercent, 10, 100, 'var(--info-solid)')}"
+                  class="w-full" />
                 <p class="text-[11px] text-ink-3 leading-tight">
                   Gizli yeraltı sızıntılarını 18 gün yerine 4 saatte tespit edip suyun boşa akmasını engeller.
                 </p>

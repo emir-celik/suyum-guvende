@@ -26,7 +26,7 @@
 
   function sliderTrackStyle(value, min, max) {
     const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
-    return `background: linear-gradient(to right, #06b6d4 0%, #06b6d4 ${pct}%, rgba(148, 163, 184, 0.25) ${pct}%, rgba(148, 163, 184, 0.25) 100%)`;
+    return `background: linear-gradient(to right, var(--accent-solid) 0%, var(--accent-solid) ${pct}%, var(--muted) ${pct}%, var(--muted) 100%)`;
   }
 
   function calculateRainHarvest({ roofAreaM2, rainfallMm, tankCapacityLitres, runoffCoefficient = 0.9, waterUnitPriceTLPerM3 = 35 }) {
@@ -265,13 +265,13 @@
         <!-- Su Deposu Doluluk Paneli (3D Görünümlü Sıvı Deposu) -->
         <div class="card p-6 rounded-xl border border-line relative overflow-hidden flex flex-col sm:flex-row items-center gap-6">
           <div class="relative w-36 h-48 bg-surface-2 rounded-xl border-2 border-accent-line p-1.5 shadow-inner flex flex-col justify-end overflow-hidden shrink-0">
-            <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/4 border-t border-dashed border-line/60"></div>
-            <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/2 border-t border-dashed border-line/60"></div>
-            <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-3/4 border-t border-dashed border-line/60"></div>
-            <div class="w-full rounded-lg transition-all duration-700 relative bg-gradient-to-t from-cyan-700 via-cyan-500 to-teal-400 border-t-2 border-cyan-200/90 shadow-[0_-4px_16px_rgba(34,211,238,0.25)]"
+            <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/4 border-t border-dashed border-line"></div>
+            <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/2 border-t border-dashed border-line"></div>
+            <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-3/4 border-t border-dashed border-line"></div>
+            <div class="w-full rounded-lg transition-all duration-700 relative bg-accent-solid border-t-2 border-accent-line"
               style="height: ${Math.max(8, monthly.tankFillPercent)}%"></div>
             <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <span class="text-xl font-bold px-3 py-1 rounded-full bg-surface/90 text-ink border border-line shadow-sm backdrop-blur-sm">
+              <span class="text-xl font-bold px-3 py-1 rounded-full bg-surface text-ink border border-line shadow-sm">
                 %${monthly.tankFillPercent}
               </span>
             </div>
@@ -422,10 +422,37 @@
       const slRoof = document.getElementById('rs-sl-roof');
       if (slRoof) slRoof.style.cssText = sliderTrackStyle(state.roofArea, 40, 500);
 
+      // Çatı hızlı seçim butonlarını anlık senkronize et
+      container.querySelectorAll('[data-rs-roof-btn]').forEach((btn) => {
+        const val = parseInt(btn.getAttribute('data-rs-roof-btn'), 10);
+        const isAct = state.roofArea === val;
+        btn.className = `flex-1 py-1.5 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+          isAct ? 'bg-accent-soft border-accent-line text-accent font-semibold' : 'bg-surface border-line text-ink-3 font-medium hover:text-ink'
+        }`;
+      });
+
       const tankBadge = document.getElementById('rs-lbl-tank');
       if (tankBadge) tankBadge.textContent = `${formatNum(state.tankCapacity)} Litre`;
       const slTank = document.getElementById('rs-sl-tank');
       if (slTank) slTank.style.cssText = sliderTrackStyle(state.tankCapacity, 500, 15000);
+
+      // Depo hızlı seçim butonlarını anlık senkronize et
+      container.querySelectorAll('[data-rs-tank-btn]').forEach((btn) => {
+        const val = parseInt(btn.getAttribute('data-rs-tank-btn'), 10);
+        const isAct = state.tankCapacity === val;
+        btn.className = `flex-1 py-1.5 rounded-lg text-[11px] border transition-colors cursor-pointer ${
+          isAct ? 'bg-accent-soft border-accent-line text-accent font-semibold' : 'bg-surface border-line text-ink-3 font-medium hover:text-ink'
+        }`;
+      });
+
+      // Hızlı yapı şablonlarını anlık senkronize et
+      container.querySelectorAll('[data-rs-preset]').forEach((btn) => {
+        const p = PROPERTY_PRESETS.find((x) => x.id === btn.getAttribute('data-rs-preset'));
+        const isAct = Boolean(p && state.roofArea === p.roofArea && state.tankCapacity === p.tankCapacity && state.roofTypeId === p.roofType);
+        btn.className = `py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+          isAct ? 'bg-accent-solid text-white border-accent-solid' : 'bg-surface border-line text-ink-2 hover:text-ink'
+        }`;
+      });
 
       const priceBadge = document.getElementById('rs-lbl-price');
       if (priceBadge) priceBadge.textContent = `₺${state.unitPricePerM3}/m³`;
@@ -535,8 +562,8 @@
         data: {
           labels: chartData.map((d) => d.month),
           datasets: [
-            { label: 'Depolanan', data: chartData.map((d) => d.depolanan), backgroundColor: '#06b6d4', hoverBackgroundColor: '#22d3ee', borderRadius: 4, stack: 'a' },
-            { label: 'Taşan', data: chartData.map((d) => d.tasan), backgroundColor: '#f59e0b', hoverBackgroundColor: '#fbbf24', borderRadius: 4, stack: 'a' },
+            { label: 'Depolanan', data: chartData.map((d) => d.depolanan), backgroundColor: '#0d7a81', hoverBackgroundColor: '#0a686e', borderRadius: 4, stack: 'a' },
+            { label: 'Taşan', data: chartData.map((d) => d.tasan), backgroundColor: '#c26a19', hoverBackgroundColor: '#9a5111', borderRadius: 4, stack: 'a' },
           ],
         },
         options: getChartOptions({
@@ -740,7 +767,7 @@
                     Seçilen Ay: <strong class="text-ink">${esc(state.selectedMonth)}</strong> (${customRainfall} mm yağış)
                   </p>
                   <p class="mt-1 text-[11px] leading-relaxed text-ink-3">
-                    Örnek aylık ortalamalar (demo). Gerçek yağış verisi sunucu üzerinden alınır.
+                    Manisa uzun dönem aylık yağış ortalamaları kullanılır. 7 günlük tahmin canlı hava servisinden alınır.
                   </p>
                 </div>
               </div>
@@ -770,7 +797,7 @@
                   <div id="rs-tank-fill" class="w-full rounded-lg transition-all duration-700 relative bg-gradient-to-t from-cyan-700 via-cyan-500 to-teal-400 border-t-2 border-cyan-200/90 shadow-[0_-4px_16px_rgba(34,211,238,0.25)]"
                     style="height: ${Math.max(8, monthly.tankFillPercent)}%"></div>
                   <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <span id="rs-tank-pct" class="text-xl font-bold px-3 py-1 rounded-full bg-surface/90 text-ink border border-line shadow-sm backdrop-blur-sm">
+                    <span id="rs-tank-pct" class="text-xl font-bold px-3 py-1 rounded-full bg-surface text-ink border border-line shadow-sm">
                       %${monthly.tankFillPercent}
                     </span>
                   </div>

@@ -60,11 +60,60 @@ function ensureLeakReportStageColumns(PDO $pdo): void
     }
 }
 
+function ensureCostModuleTables(PDO $pdo): void
+{
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS MaliyetSenaryosu (
+            SenaryoId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Ad TEXT NOT NULL,
+            DonemTuru TEXT NOT NULL CHECK (DonemTuru IN ('aylik','yillik')),
+            Kapsam TEXT NOT NULL DEFAULT 'Manisa Geneli',
+            UretilenM3 REAL NOT NULL CHECK (UretilenM3 > 0),
+            FaturalananM3 REAL NOT NULL CHECK (FaturalananM3 > 0 AND FaturalananM3 <= UretilenM3),
+            EnerjiModu TEXT NOT NULL CHECK (EnerjiModu IN ('fizik','fatura')),
+            ParametreJson TEXT NOT NULL,
+            SonucJson TEXT NOT NULL,
+            KaynakNotu TEXT,
+            OlusturanId INTEGER REFERENCES Kullanici (KullaniciId) ON DELETE SET NULL,
+            OlusturmaTarihi TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_maliyet_senaryo_tarih ON MaliyetSenaryosu (OlusturmaTarihi DESC);
+
+        CREATE TABLE IF NOT EXISTS TarifeAyar (
+            AyarId INTEGER PRIMARY KEY AUTOINCREMENT,
+            AboneGrubu TEXT NOT NULL UNIQUE CHECK (AboneGrubu IN ('mesken','isyeri','kirsal')),
+            Kademe1Sinir REAL NOT NULL DEFAULT 12,
+            Kademe2Sinir REAL NOT NULL DEFAULT 22,
+            Kademe1Fiyat REAL NOT NULL DEFAULT 0,
+            Kademe2Fiyat REAL NOT NULL DEFAULT 0,
+            Kademe3Fiyat REAL NOT NULL DEFAULT 0,
+            AtiksuOrani REAL NOT NULL DEFAULT 0.50,
+            CtvBirim REAL NOT NULL DEFAULT 4.00,
+            SuKdvOrani REAL NOT NULL DEFAULT 0.01,
+            AtiksuKdvOrani REAL NOT NULL DEFAULT 0.10,
+            KademeModu TEXT NOT NULL DEFAULT 'dilimli' CHECK (KademeModu IN ('dilimli','tek_kademe')),
+            KaynakNotu TEXT NOT NULL DEFAULT 'Güncel birim fiyatlar MASKİ Genel Kurul karar tutanağından girilmelidir.',
+            GuncelleyenId INTEGER REFERENCES Kullanici (KullaniciId) ON DELETE SET NULL,
+            GuncellemeTarihi TEXT NOT NULL
+        );
+    ");
+
+    $now = gmdate('c');
+    $seed = $pdo->prepare(
+        'INSERT OR IGNORE INTO TarifeAyar (AboneGrubu, Kademe1Sinir, Kademe2Sinir, Kademe1Fiyat, Kademe2Fiyat, Kademe3Fiyat, AtiksuOrani, CtvBirim, SuKdvOrani, AtiksuKdvOrani, KademeModu, KaynakNotu, GuncellemeTarihi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    // Yalnızca resmi kaynaklarla doğrulanmış yapısal alanlar (2026 MASKİ 1. Olağan Genel Kurulu kademe sınırları 12/22 m³, GİB Seri No 59 ÇTV 4.00 TL/m³). Birim fiyatlar 0 olarak başlar.
+    $seed->execute(['mesken', 12, 22, 0, 0, 0, 0.50, 4.00, 0.01, 0.10, 'dilimli', 'MASKİ 2026 1. Olağan Genel Kurulu (kademeler 0-12 / 13-22 / 23+ m³) ve GİB Seri No 59 (ÇTV 4 TL/m³). Birim TL fiyatları Genel Kurul tutanağından girilmelidir.', $now]);
+    $seed->execute(['isyeri', 12, 22, 0, 0, 0, 0.50, 0.00, 0.01, 0.10, 'dilimli', 'İşyerinde ÇTV su tüketiminden alınmaz (bina tarifesine tabidir). Birim TL fiyatları Genel Kurul tutanağından girilmelidir.', $now]);
+    $seed->execute(['kirsal', 12, 22, 0, 0, 0, 0.50, 4.00, 0.01, 0.10, 'dilimli', 'Kırsal / 6360 sayılı Kanun kapsamı; güncel birim fiyatlar ve indirim oranları MASKİ Genel Kurul kararından girilmelidir.', $now]);
+}
+
 function initSchemaAndSeed(PDO $pdo): void
 {
     $exists = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='Kullanici'")->fetchColumn();
     if ($exists) {
         ensureLeakReportStageColumns($pdo);
+        ensureCostModuleTables($pdo);
         return;
     }
 
@@ -241,6 +290,7 @@ function initSchemaAndSeed(PDO $pdo): void
         }
 
         $pdo->commit();
+        ensureCostModuleTables($pdo);
     } catch (Throwable $e) {
         $pdo->rollBack();
         throw $e;

@@ -895,7 +895,244 @@ try {
         }
     }
 
+    // ---------------- MUNICIPALITY WATER COST (BELEDİYE ÖZEL) ----------------
+    if ($method === 'GET' && $route === '/municipality/cost/reference') {
+        requireAuthUser(true);
+
+        $tariffs = $pdo->query('SELECT * FROM TarifeAyar ORDER BY AyarId ASC')->fetchAll();
+        $districts = $pdo->query('SELECT IlceId, Ad, VerilenM3, OlculenM3 FROM Ilce ORDER BY Ad ASC')->fetchAll();
+
+        $totalDailySuppliedM3 = 0.0;
+        $totalDailyMeasuredM3 = 0.0;
+        foreach ($districts as $d) {
+            $totalDailySuppliedM3 += (float) $d['VerilenM3'];
+            $totalDailyMeasuredM3 += (float) $d['OlculenM3'];
+        }
+
+        jsonOut([
+            'verifiedReferences' => [
+                [
+                    'code' => '2560_MD23',
+                    'title' => '2560 Sayılı Kanun Md. 23 & Ek Md. 5',
+                    'summary' => 'Tarifeler yönetim-işletme giderleri, amortismanlar, yenileme/ıslah masrafları ve bir kâr oranı esas alınarak belirlenir.',
+                ],
+                [
+                    'code' => 'AYM_2012_16',
+                    'title' => 'Anayasa Mahkemesi E:2011/6, K:2012/16',
+                    'summary' => 'Kâr oranındaki "en az %10" alt sınırı iptal edilmiştir; idare %0 dahil takdir yetkisine sahiptir.',
+                ],
+                [
+                    'code' => '2872_MD18',
+                    'title' => '2872 Sayılı Çevre Kanunu Md. 18/1-b',
+                    'summary' => 'Net (vergisiz) su ve atıksu tahsilatının %1\'i Çevre Katkı Payı olarak Bakanlığa aktarılır.',
+                ],
+                [
+                    'code' => 'SU_KAYIP_2028',
+                    'title' => 'Su Kayıplarının Kontrolü Yönetmeliği (Tarım ve Orman Bak.)',
+                    'summary' => 'Büyükşehirler için yasal kayıp hedefi: 2023\'e kadar ≤ %30, 2028 sonuna kadar ≤ %25.',
+                ],
+                [
+                    'code' => 'MASKI_SONDAJ',
+                    'title' => 'Manisa MASKİ Yeraltı Su Kaynağı Profili',
+                    'summary' => 'İçme suyunun ~%98\'i 2.140+ sondaj kuyusundan, ortalama 250–300 m derinlikten elektrikle çıkarılır (manisa.bel.tr).',
+                ],
+                [
+                    'code' => 'MASKI_2026_GK',
+                    'title' => 'MASKİ 2026 1. Olağan Genel Kurulu & Sayıştay 2019',
+                    'summary' => 'Mesken kademeleri 0–12, 13–22, 23+ m³. 30 günü aşan okumalarda kademeler günlük orantıyla genişletilir. Hat bakım bedeli 2020\'de kaldırıldı.',
+                ],
+                [
+                    'code' => 'GIB_CTV_2026',
+                    'title' => '2464 Sayılı Kanun Mük. Md. 44 & GİB Tebliği Seri No: 59',
+                    'summary' => '2026 büyükşehir konut ÇTV tutarı 4,00 TL/m³ (işyerinde su tüketiminden alınmaz).',
+                ],
+                [
+                    'code' => 'EPDK_2026_NOT',
+                    'title' => 'EPDK Elektrik Abone Grubu Bilgi Notu',
+                    'summary' => 'Su/arıtma tesisleri Sanayi Sicil ile Sanayi tarifesine (2026 AG ~4,81 TL/kWh), aksi halde Kamu/Özel Hizmetler (~5,93+ TL/kWh) grubuna girer; fatura birim fiyatı operatörce girilmelidir.',
+                ],
+            ],
+            'constants' => [
+                'gravity' => WATER_GRAVITY_CONSTANT,
+                'envContributionRatePercent' => 1.0,
+                'legalLossTarget2023Percent' => 30.0,
+                'legalLossTarget2028Percent' => 25.0,
+                'manisaTypicalHeadRangeM' => [250, 300],
+            ],
+            'tariffs' => $tariffs,
+            'districtSummary' => [
+                'dailySuppliedM3' => round($totalDailySuppliedM3, 2),
+                'dailyMeasuredM3' => round($totalDailyMeasuredM3, 2),
+                'monthlySuppliedM3' => round($totalDailySuppliedM3 * 30, 2),
+                'monthlyMeasuredM3' => round($totalDailyMeasuredM3 * 30, 2),
+                'yearlySuppliedM3' => round($totalDailySuppliedM3 * 365, 2),
+                'yearlyMeasuredM3' => round($totalDailyMeasuredM3 * 365, 2),
+                'districts' => $districts,
+            ],
+        ]);
+    }
+
+    if ($method === 'POST' && $route === '/municipality/cost/calculate') {
+        requireAuthUser(true);
+        $b = jsonInput();
+        $costResult = calculateMunicipalWaterCost($b);
+
+        $billResult = null;
+        if (!empty($b['billPreview']) && is_array($b['billPreview'])) {
+            $bp = $b['billPreview'];
+            $group = (string) ($bp['aboneGrubu'] ?? 'mesken');
+            $stmt = $pdo->prepare('SELECT * FROM TarifeAyar WHERE AboneGrubu = ? LIMIT 1');
+            $stmt->execute([$group]);
+            $tariffRow = $stmt->fetch() ?: [];
+            if (!empty($bp['tariffOverride']) && is_array($bp['tariffOverride'])) {
+                $tariffRow = array_merge($tariffRow, $bp['tariffOverride'], ['AboneGrubu' => $group]);
+            }
+            $billResult = calculateSubscriberBill(
+                $tariffRow,
+                (float) ($bp['consumptionM3'] ?? 15),
+                (int) ($bp['readingDays'] ?? 30),
+                (bool) ($bp['prorateOver30Days'] ?? true),
+                (float) $costResult['unitCostBilledTL']
+            );
+        }
+
+        jsonOut([
+            'cost' => $costResult,
+            'bill' => $billResult,
+        ]);
+    }
+
+    if ($method === 'GET' && $route === '/municipality/cost/scenarios') {
+        requireAuthUser(true);
+        $rows = $pdo->query(
+            'SELECT s.*, k.AdSoyad AS OlusturanAd FROM MaliyetSenaryosu s LEFT JOIN Kullanici k ON k.KullaniciId = s.OlusturanId ORDER BY s.SenaryoId DESC LIMIT 50'
+        )->fetchAll();
+        $mapped = array_map(static function ($r) {
+            return [
+                'id' => (int) $r['SenaryoId'],
+                'name' => $r['Ad'],
+                'periodType' => $r['DonemTuru'],
+                'scope' => $r['Kapsam'],
+                'producedM3' => (float) $r['UretilenM3'],
+                'billedM3' => (float) $r['FaturalananM3'],
+                'energyMode' => $r['EnerjiModu'],
+                'params' => json_decode((string) $r['ParametreJson'], true) ?: [],
+                'result' => json_decode((string) $r['SonucJson'], true) ?: [],
+                'sourceNote' => $r['KaynakNotu'] ?? '',
+                'createdBy' => $r['OlusturanAd'] ?? 'MASKİ Yetkilisi',
+                'createdAt' => $r['OlusturmaTarihi'],
+            ];
+        }, $rows);
+        jsonOut(['scenarios' => $mapped]);
+    }
+
+    if ($method === 'POST' && $route === '/municipality/cost/scenarios') {
+        $claims = requireAuthUser(true);
+        $b = jsonInput();
+
+        $name = trim((string) ($b['name'] ?? ''));
+        $periodType = (string) ($b['periodType'] ?? 'aylik');
+        $scope = trim((string) ($b['scope'] ?? 'Manisa Geneli'));
+        $sourceNote = trim((string) ($b['sourceNote'] ?? ''));
+
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 120) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Senaryo adı zorunludur (en fazla 120 karakter).'], 400);
+        }
+        if (!in_array($periodType, ['aylik', 'yillik'], true)) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Dönem türü "aylik" veya "yillik" olmalıdır.'], 400);
+        }
+
+        $calc = calculateMunicipalWaterCost($b);
+        $now = gmdate('c');
+
+        $paramsToStore = [
+            'producedM3' => (float) ($b['producedM3'] ?? 0),
+            'billedM3' => (float) ($b['billedM3'] ?? 0),
+            'energyMode' => (string) ($b['energyMode'] ?? 'fizik'),
+            'pumping' => $b['pumping'] ?? null,
+            'expenses' => $b['expenses'] ?? [],
+            'profitMarginPercent' => (float) ($b['profitMarginPercent'] ?? 0),
+            'avgSalePriceTLPerM3' => (float) ($b['avgSalePriceTLPerM3'] ?? 0),
+        ];
+
+        $pdo->prepare(
+            'INSERT INTO MaliyetSenaryosu (Ad, DonemTuru, Kapsam, UretilenM3, FaturalananM3, EnerjiModu, ParametreJson, SonucJson, KaynakNotu, OlusturanId, OlusturmaTarihi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $name,
+            $periodType,
+            $scope !== '' ? $scope : 'Manisa Geneli',
+            $calc['volumes']['producedM3'],
+            $calc['volumes']['billedM3'],
+            $calc['energyMode'],
+            json_encode($paramsToStore, JSON_UNESCAPED_UNICODE),
+            json_encode($calc, JSON_UNESCAPED_UNICODE),
+            $sourceNote,
+            (int) $claims['sub'],
+            $now,
+        ]);
+
+        jsonOut([
+            'id' => (int) $pdo->lastInsertId(),
+            'name' => $name,
+            'result' => $calc,
+            'createdAt' => $now,
+        ], 201);
+    }
+
+    if (preg_match('#^/municipality/cost/scenarios/(\d+)$#', $route, $m) && $method === 'DELETE') {
+        requireAuthUser(true);
+        $stmt = $pdo->prepare('DELETE FROM MaliyetSenaryosu WHERE SenaryoId = ?');
+        $stmt->execute([(int) $m[1]]);
+        if ($stmt->rowCount() === 0) {
+            jsonOut(['error' => 'not_found', 'message' => 'Maliyet senaryosu bulunamadı.'], 404);
+        }
+        jsonOut(['status' => 'ok', 'deletedId' => (int) $m[1]]);
+    }
+
+    if (preg_match('#^/municipality/cost/tariffs/(mesken|isyeri|kirsal)$#', $route, $m) && $method === 'PUT') {
+        $claims = requireAuthUser(true);
+        $group = $m[1];
+        $b = jsonInput();
+
+        $k1Sinir = (float) ($b['kademe1Sinir'] ?? 12);
+        $k2Sinir = (float) ($b['kademe2Sinir'] ?? 22);
+        $k1Fiyat = (float) ($b['kademe1Fiyat'] ?? 0);
+        $k2Fiyat = (float) ($b['kademe2Fiyat'] ?? 0);
+        $k3Fiyat = (float) ($b['kademe3Fiyat'] ?? 0);
+        $atiksuOrani = (float) ($b['atiksuOrani'] ?? 0.50);
+        $ctvBirim = $group === 'isyeri' ? 0.0 : (float) ($b['ctvBirim'] ?? 4.00);
+        $suKdv = (float) ($b['suKdvOrani'] ?? 0.01);
+        $atiksuKdv = (float) ($b['atiksuKdvOrani'] ?? 0.10);
+        $kademeModu = (string) ($b['kademeModu'] ?? 'dilimli');
+        $kaynakNotu = trim((string) ($b['kaynakNotu'] ?? ''));
+
+        if ($k1Sinir <= 0 || $k2Sinir <= $k1Sinir) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Kademe 2 sınırı, Kademe 1 sınırından büyük olmalıdır.'], 400);
+        }
+        if ($k1Fiyat < 0 || $k2Fiyat < 0 || $k3Fiyat < 0 || $atiksuOrani < 0 || $ctvBirim < 0 || $suKdv < 0 || $atiksuKdv < 0) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Tarife ve vergi değerleri negatif olamaz.'], 400);
+        }
+        if (!in_array($kademeModu, ['dilimli', 'tek_kademe'], true)) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Kademe modu "dilimli" veya "tek_kademe" olmalıdır.'], 400);
+        }
+
+        $now = gmdate('c');
+        $pdo->prepare(
+            'UPDATE TarifeAyar SET Kademe1Sinir = ?, Kademe2Sinir = ?, Kademe1Fiyat = ?, Kademe2Fiyat = ?, Kademe3Fiyat = ?, AtiksuOrani = ?, CtvBirim = ?, SuKdvOrani = ?, AtiksuKdvOrani = ?, KademeModu = ?, KaynakNotu = ?, GuncelleyenId = ?, GuncellemeTarihi = ? WHERE AboneGrubu = ?'
+        )->execute([
+            $k1Sinir, $k2Sinir, $k1Fiyat, $k2Fiyat, $k3Fiyat,
+            $atiksuOrani, $ctvBirim, $suKdv, $atiksuKdv, $kademeModu,
+            $kaynakNotu, (int) $claims['sub'], $now, $group,
+        ]);
+
+        $stmt = $pdo->prepare('SELECT * FROM TarifeAyar WHERE AboneGrubu = ?');
+        $stmt->execute([$group]);
+        jsonOut(['status' => 'ok', 'tariff' => $stmt->fetch()]);
+    }
+
     jsonOut(['error' => 'not_found', 'message' => 'İstenen API uç noktası bulunamadı: ' . $route], 404);
+} catch (InvalidArgumentException $e) {
+    jsonOut(['error' => 'validation_error', 'message' => $e->getMessage()], 400);
 } catch (Throwable $e) {
     jsonOut(['error' => 'internal_error', 'message' => $e->getMessage()], 500);
 }

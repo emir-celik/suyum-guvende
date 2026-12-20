@@ -22,12 +22,11 @@
 
   async function loadGeoLayers() {
     if (geoCache) return geoCache;
-    const [mask, districts, neighborhoods] = await Promise.all([
+    const [mask, districts] = await Promise.all([
       fetch('public/manisa-mask.geojson').then((r) => r.json()).catch(() => null),
       fetch('public/manisa-districts.geojson').then((r) => r.json()).catch(() => null),
-      fetch('public/manisa-neighborhoods.geojson').then((r) => r.json()).catch(() => null),
     ]);
-    geoCache = { mask, districts, neighborhoods };
+    geoCache = { mask, districts, neighborhoods: null };
     return geoCache;
   }
 
@@ -146,51 +145,118 @@
   }
 
   const LEAK_STAGES = [
-    { stage: 1, title: '1. İhbar Alındı & Doğrulama', desc: 'Vatandaş bildirimi kaydedildi; konum, mahalle ve önem derecesi doğrulandı.' },
-    { stage: 2, title: '2. Saha Ekibi Sevk & Tespit', desc: 'MASKİ arıza ekibi bölgeye yönlendirildi; akustik dinleme ile sızıntı noktası belirleniyor.' },
-    { stage: 3, title: '3. Hat İzolasyonu & Onarım', desc: 'Vana izolasyonu, kazı ve boru/conta değişimi yapılıyor; hat basıncı dengeleniyor.' },
-    { stage: 4, title: '4. Basınç Testi & Çözüldü', desc: 'Onarım sonrası hat basınç testi başarılı, kaçak durduruldu ve ihbar kapatıldı.' },
+    {
+      stage: 1,
+      short: 'Alındı',
+      title: '1. İhbar Alındı & Doğrulama',
+      unit: 'SCADA & Çağrı Komuta Merkezi',
+      eta: '0–15 dk',
+      icon: 'clipboard-check',
+      desc: 'Bildiriminiz kayıt altına alındı. Konum, mahalle hattı ve çevredeki basınç sensörleri kontrol edilerek aciliyet derecesi belirleniyor.',
+      checklist: [
+        'GPS koordinatı ve şebeke boru hattı eşleştirmesi yapıldı',
+        'Aynı bölgeden gelen mükerrer ihbarlar kontrol edildi',
+        'Öncelik puanı atanarak ilgili ilçe ekibine iş emri açıldı',
+      ],
+      citizenNote: 'Bölgede su birikintisi artarsa fotoğraf ekleyerek bildirimi güncelleyebilirsiniz.',
+    },
+    {
+      stage: 2,
+      short: 'Ekip Sevk',
+      title: '2. Saha Ekibi Sevk & Tespit',
+      unit: 'İlçe Arıza & Akustik Tespit Ekibi',
+      eta: '15–45 dk',
+      icon: 'truck',
+      desc: 'MASKİ mobil arıza ekibi olay yerine yönlendirildi. Akustik yer dinleme cihazı ve hat basınç ölçümü ile sızıntının tam kaynağı tespit ediliyor.',
+      checklist: [
+        'Mobil arıza aracı ve ekipman bölgeye sevk edildi',
+        'Akustik dinleme ile yeraltı boru çatlağının tam noktası belirleniyor',
+        'Kazı güvenliği için trafik ve çevre emniyet şeridi hazırlanıyor',
+      ],
+      citizenNote: 'Ekip sahaya ulaştığında güvenlik şeridi çevresinde araç park edilmemesi çalışmayı hızlandırır.',
+    },
+    {
+      stage: 3,
+      short: 'Onarım',
+      title: '3. Hat İzolasyonu & Onarım',
+      unit: 'Ana İsale & Şebeke Bakım Timi',
+      eta: '1–3 saat',
+      icon: 'wrench',
+      desc: 'Arızalı hat bölümündeki vanalar kontrollü olarak kapatıldı. Kazı, hasarlı boru/kelepçe değişimi ve kaynak işlemleri yürütülüyor.',
+      checklist: [
+        'Bölgesel hat vanaları izole edilerek su kaybı durduruldu',
+        'Hasarlı boru hattı / conta sökülüp yeni parça monte ediliyor',
+        'Kademeli dolum ile hat içindeki hava tahliye ediliyor',
+      ],
+      citizenNote: 'Onarım süresince çevredeki sokaklarda geçici basınç düşüşü veya kısa süreli su kesintisi yaşanabilir.',
+    },
+    {
+      stage: 4,
+      short: 'Çözüldü',
+      title: '4. Basınç Testi & Çözüldü',
+      unit: 'Kalite Kontrol & Basınç Test Birimi',
+      eta: '15–30 dk',
+      icon: 'check-circle-2',
+      desc: 'Onarım tamamlandı, şebeke basıncı normal seviyeye çıkarıldı ve sızdırmazlık testi başarıyla geçti. Su akışı normale döndü.',
+      checklist: [
+        'Hat basınç ve sızdırmazlık testi başarıyla tamamlandı',
+        'Şebeke debisi ve gece akış sensörleri normale döndü',
+        'Yüzey dolgu/temizlik kaydı açılarak ihbar çözüldü olarak kapatıldı',
+      ],
+      citizenNote: 'İlk birkaç dakika musluklarda hafif hava veya bulanıklık olabilir; kısa süre akıtmanız yeterlidir.',
+    },
   ];
 
   function buildPopupHtml(point, isMuni) {
     const stg = point.stage || (point.status === 'fixed' ? 4 : 1);
     const stgInfo = LEAK_STAGES[Math.min(3, Math.max(0, stg - 1))];
+    const isLeak = point.category === 'leak';
     return `
-      <div class="p-1.5 space-y-2 max-w-xs text-ink" id="popup-box-${esc(point.id)}">
-        <div class="flex items-center justify-between gap-2 border-b border-line pb-1.5">
-          <span class="font-bold text-sm text-accent">${esc(point.title)}</span>
-          <span class="text-[11px] px-2 py-0.5 rounded-full bg-muted text-ink-2 font-medium whitespace-nowrap">
-            ${esc(point.district)} - ${esc(point.neighborhood)}
+      <div class="p-1.5 space-y-2.5 min-w-[270px] max-w-[330px] text-ink" id="popup-box-${esc(point.id)}">
+        <div class="flex items-start justify-between gap-2 border-b border-line pb-2">
+          <span class="font-bold text-sm text-accent leading-snug">${esc(point.title)}</span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-surface-2 border border-line text-ink-2 font-semibold whitespace-nowrap shrink-0">
+            ${esc(point.district)} · ${esc(point.neighborhood)}
           </span>
         </div>
         <p class="text-xs text-ink-2 leading-relaxed">${esc(point.details)}</p>
-        ${point.metric ? `<div class="p-2 rounded-lg bg-muted text-xs font-medium text-ok border border-line">${esc(point.metric)}</div>` : ''}
+        ${(!isLeak && point.metric) ? `<div class="p-2 rounded-lg bg-muted text-xs font-medium text-ok border border-line">${esc(point.metric)}</div>` : ''}
         <div id="popup-photos-${esc(point.id)}" class="hidden grid grid-cols-3 gap-1.5"></div>
-        ${point.category === 'leak' ? `
-          <div class="rounded-lg border border-line bg-surface-2 p-2.5 space-y-1.5">
-            <div class="flex items-center justify-between text-[11px]">
+        ${isLeak ? `
+          <div class="rounded-xl border border-line bg-surface-2 p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2 text-xs">
               <span class="font-bold text-ink">${esc(stgInfo.title)}</span>
-              <span class="font-bold text-accent">${stg}/4</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${stg === 4 ? 'bg-ok-soft text-ok' : 'bg-accent-soft text-accent'}">${stg}/4</span>
             </div>
             <div class="grid grid-cols-4 gap-1">
-              ${[1, 2, 3, 4].map((s) => `<div class="h-1.5 rounded-full ${s <= stg ? (stg === 4 ? 'bg-ok-solid' : 'bg-accent-solid') : 'bg-muted'}"></div>`).join('')}
+              ${LEAK_STAGES.map((item) => `
+                <div class="space-y-0.5">
+                  <div class="h-1.5 rounded-full ${item.stage <= stg ? (stg === 4 ? 'bg-ok-solid' : 'bg-accent-solid') : 'bg-muted'}"></div>
+                  <div class="text-[9px] text-center truncate ${item.stage === stg ? 'text-accent font-bold' : item.stage < stg ? 'text-ok' : 'text-ink-3'}">${item.short}</div>
+                </div>
+              `).join('')}
             </div>
-            ${point.assignedTeam ? `<div class="text-[11px] text-ink-3">Ekip: <strong class="text-ink-2">${esc(point.assignedTeam)}</strong></div>` : ''}
+            <p class="text-[11px] text-ink-2 leading-relaxed">${esc(stgInfo.desc)}</p>
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-line text-[10px] text-ink-3">
+              <span>Birim: <strong class="text-ink-2">${esc(point.assignedTeam || stgInfo.unit)}</strong></span>
+              <span>Süre: <strong class="text-ink-2">${esc(stgInfo.eta)}</strong></span>
+            </div>
+            ${point.stageNote ? `<div class="rounded-lg bg-surface border border-line px-2 py-1 text-[11px] text-ink-2"><strong>Not:</strong> ${esc(point.stageNote)}</div>` : ''}
             <div class="flex items-center gap-1.5 pt-1">
               <button type="button" id="popup-stages-btn-${esc(point.id)}"
-                class="flex-1 py-1.5 px-2 rounded-lg bg-accent-solid text-white text-[11px] font-bold cursor-pointer">
-                4 Aşamayı Gör
+                class="flex-1 py-1.5 px-2.5 rounded-lg bg-accent-solid text-white text-[11px] font-bold cursor-pointer">
+                Süreç Detayları (4 Aşama)
               </button>
               ${isMuni && point.isDbReport ? `
                 <button type="button" id="popup-admin-btn-${esc(point.id)}"
-                  class="py-1.5 px-2 rounded-lg border border-line bg-surface text-ink text-[11px] font-semibold cursor-pointer">
+                  class="py-1.5 px-2.5 rounded-lg border border-line bg-surface text-ink text-[11px] font-semibold cursor-pointer">
                   Yönetimde Aç
                 </button>
               ` : ''}
             </div>
           </div>
         ` : ''}
-        ${point.reportDate ? `<div class="text-[11px] text-ink-3">Rapor tarihi: ${esc(point.reportDate)}</div>` : ''}
+        ${point.reportDate ? `<div class="text-[10px] text-ink-3">Bildirim tarihi: ${esc(point.reportDate)}</div>` : ''}
       </div>
     `;
   }
@@ -262,7 +328,7 @@
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-lg font-semibold text-ink">WaterMap — Su Altyapısı Haritası</h2>
-                <span class="rounded-md border border-line bg-muted px-2 py-0.5 text-[11px] font-medium text-ink-2">Demo verisi</span>
+                <span class="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-ink-2">Örnek harita verisi</span>
                 <span class="rounded-md border border-line bg-muted px-2 py-0.5 text-[11px] font-medium text-ink-2">OpenStreetMap sınırları</span>
               </div>
               <p class="text-xs text-ink-3 mt-0.5">Manisa'daki su depoları, çeşmeler, kaçak bildirimleri, arızalar ve planlı kesintiler tek haritada.</p>
@@ -400,8 +466,8 @@
       const d = districtMap[normalizeKey(state.selectedDistrictKey)] || districtsData[0];
       el.innerHTML = `
         <span class="w-2.5 h-2.5 rounded-full bg-ok-solid"></span>
-        <span><strong>${esc(d?.displayName || 'Yunusemre')}</strong> · demo göstergeler</span>
-        ${state.showDmaPressureLayer ? `<span class="ml-1 px-2 py-0.5 rounded-md bg-warn-soft text-warn border border-warn-line font-semibold text-[11px]">Demo DMA senaryosu (renkler örnek risk seviyesini gösterir)</span>` : ''}
+        <span><strong>${esc(d?.displayName || 'Yunusemre')}</strong> · ilçe özeti</span>
+        ${state.showDmaPressureLayer ? `<span class="ml-1 px-2 py-0.5 rounded-md bg-warn-soft text-warn border border-warn-line font-semibold text-[11px]">Basınç &amp; risk katmanı</span>` : ''}
       `;
     }
 
@@ -832,11 +898,7 @@
 
     function syncNeighborhoodZoomVisibility() {
       if (!mapInstance) return;
-      if (state.showNeighborhoodsLayer && mapInstance.getZoom() >= 11.8) {
-        if (!mapInstance.hasLayer(neighLayerGroup)) mapInstance.addLayer(neighLayerGroup);
-      } else {
-        if (mapInstance.hasLayer(neighLayerGroup)) mapInstance.removeLayer(neighLayerGroup);
-      }
+      if (mapInstance.hasLayer(neighLayerGroup)) mapInstance.removeLayer(neighLayerGroup);
       renderDistrictBadges();
     }
 
@@ -910,31 +972,6 @@
         }).addTo(districtLayerGroup);
       }
 
-      if (neighGeo) {
-        neighGeoRef = L.geoJSON(neighGeo, {
-          style: getNeighborhoodStyle,
-          onEachFeature: (feature, layer) => {
-            const p = feature.properties || {};
-            const demo = neighMap[normalizeKey(p.name)];
-            const merged = demo ? { ...p, ...demo } : { ...p, source: 'OpenStreetMap' };
-            layer.bindTooltip(neighborhoodTooltipHtml(merged), {
-              sticky: true,
-              direction: 'auto',
-              className: 'leaflet-neighborhood-tooltip',
-            });
-            layer.on({
-              mouseover: () => { state.hoveredNeighborhoodName = merged.name; neighGeoRef?.setStyle(getNeighborhoodStyle); },
-              mouseout: () => { state.hoveredNeighborhoodName = null; neighGeoRef?.setStyle(getNeighborhoodStyle); },
-              click: (e) => {
-                L.DomEvent.stopPropagation(e);
-                const center = e.latlng ? [e.latlng.lat, e.latlng.lng] : merged.coordinates;
-                handleSelectNeighborhood({ ...merged, coordinates: merged.coordinates || center });
-              },
-            });
-          },
-        }).addTo(neighLayerGroup);
-      }
-
       if (mask) {
         L.geoJSON(mask, {
           interactive: false,
@@ -942,7 +979,7 @@
             fillColor: '#050b14',
             fillOpacity: 0.88,
             weight: 2.5,
-            color: '#0284c7',
+            color: '#0d7a81',
             opacity: 1,
           },
         }).addTo(maskLayerGroup);
@@ -962,40 +999,43 @@
         const progressPct = ((curStage - 1) / 3) * 100;
         const isDone = viewedStage < curStage || (curStage === 4 && viewedStage === 4);
         const isActive = viewedStage === curStage && curStage < 4;
+        const history = Array.isArray(p.stageHistory) ? p.stageHistory : [];
 
         mRoot.innerHTML = `
-          <div class="fixed inset-0 z-[2000] flex items-center justify-center bg-black/65 backdrop-blur-md p-4" id="wm-lsm-backdrop">
-            <div class="w-full max-w-lg rounded-3xl border border-line bg-surface p-6 shadow-2xl space-y-5 animate-fade-in">
+          <div class="fixed inset-0 z-[2000] flex items-center justify-center bg-black/65 backdrop-blur-md p-4 overflow-y-auto" id="wm-lsm-backdrop">
+            <div class="w-full max-w-xl rounded-3xl border border-line bg-surface p-6 shadow-2xl space-y-5 animate-fade-in my-6">
               <!-- Üst Başlık -->
               <div class="flex items-start justify-between gap-3">
                 <div class="space-y-1.5">
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-accent-soft text-accent border border-accent-line">
-                      <span class="w-1.5 h-1.5 rounded-full bg-accent-solid animate-pulse"></span>
-                      Aşama ${curStage}/4
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${curStage === 4 ? 'bg-ok-soft text-ok border border-ok-line' : 'bg-accent-soft text-accent border border-accent-line'}">
+                      <span class="w-1.5 h-1.5 rounded-full ${curStage === 4 ? 'bg-ok-solid' : 'bg-accent-solid animate-pulse'}"></span>
+                      ${curStage === 4 ? 'Çözüldü (4/4)' : `Aktif Aşama: ${curStage}/4`}
                     </span>
                     <span class="px-3 py-1 rounded-full text-[11px] font-medium bg-surface-2 text-ink-2 border border-line">
                       ${esc(p.district)} · ${esc(p.neighborhood)}
                     </span>
+                    ${p.reportDate ? `<span class="text-[11px] text-ink-3">${esc(p.reportDate)}</span>` : ''}
                   </div>
-                  <h3 class="text-base font-bold text-ink">${esc(p.title)}</h3>
-                  ${p.reportDate ? `<p class="text-[11px] text-ink-3">${esc(p.reportDate)}</p>` : ''}
+                  <h3 class="font-display text-lg font-semibold text-ink">${esc(p.title)}</h3>
                 </div>
                 <button type="button" id="wm-lsm-close" class="w-9 h-9 rounded-full border border-line bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center cursor-pointer shrink-0">
                   <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
               </div>
 
-              <!-- Şikayet Baloncuğu -->
-              <div class="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-xs text-ink-2 leading-relaxed">
-                ${esc(p.details)}
+              <!-- Bildirim Özeti -->
+              <div class="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-xs text-ink-2 leading-relaxed flex items-start gap-2.5">
+                <i data-lucide="message-square" class="w-4 h-4 text-accent shrink-0 mt-0.5"></i>
+                <div>
+                  <span class="font-semibold text-ink">Bildirim Detayı: </span>${esc(p.details)}
+                </div>
               </div>
 
-              <!-- Baloncuk Baloncuk 4 Aşamalı İlerleme Çubuğu -->
-              <div class="pt-2 pb-1">
+              <!-- 4 Aşamalı Etkileşimli İlerleme Çubuğu -->
+              <div class="pt-1">
                 <div class="relative flex items-start justify-between">
-                  <!-- Arka Plan Çizgisi -->
-                  <div aria-hidden="true" class="absolute top-5 left-6 right-6 h-1 rounded-full bg-muted overflow-hidden">
+                  <div aria-hidden="true" class="absolute top-5 left-8 right-8 h-1 rounded-full bg-muted overflow-hidden">
                     <div class="h-full rounded-full transition-all duration-500 ${curStage === 4 ? 'bg-ok-solid' : 'bg-accent-solid'}" style="width: ${progressPct}%"></div>
                   </div>
 
@@ -1003,45 +1043,91 @@
                     const done = st.stage < curStage || (curStage === 4 && st.stage === 4);
                     const active = st.stage === curStage && curStage < 4;
                     const selected = st.stage === viewedStage;
-                    const shortLbl = st.stage === 1 ? 'Alındı' : st.stage === 2 ? 'Ekip Sevk' : st.stage === 3 ? 'Onarım' : 'Çözüldü';
                     const bubbleCls = done
                       ? 'bg-ok-solid text-white border-ok-solid shadow-sm'
                       : active
-                        ? 'bg-accent-solid text-white border-accent-solid ring-4 ring-cyan-500/20 shadow-md'
+                        ? 'bg-accent-solid text-white border-accent-solid shadow-md'
                         : 'bg-surface-2 text-ink-3 border-line hover:border-line-strong';
                     return `
-                      <button type="button" data-wm-stage-bubble="${st.stage}" class="relative z-10 flex flex-col items-center gap-2 w-1/4 cursor-pointer group">
+                      <button type="button" data-wm-stage-bubble="${st.stage}" class="relative z-10 flex flex-col items-center gap-1.5 w-1/4 cursor-pointer group">
                         <div class="w-10 h-10 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all ${bubbleCls} ${selected ? 'scale-110' : 'group-hover:scale-105'}">
-                          ${done ? '<i data-lucide="check" class="w-4 h-4"></i>' : st.stage}
+                          ${done ? '<i data-lucide="check" class="w-4 h-4"></i>' : `<i data-lucide="${st.icon}" class="w-4 h-4"></i>`}
                         </div>
                         <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${
                           selected
                             ? 'bg-accent-soft text-accent border border-accent-line'
                             : done ? 'text-ok' : 'text-ink-3'
-                        }">${shortLbl}</span>
+                        }">${st.short}</span>
                       </button>
                     `;
                   }).join('')}
                 </div>
+                <p class="text-[11px] text-ink-3 text-center mt-2">Detaylarını görmek için yukarıdaki aşamalara tıklayabilirsiniz.</p>
               </div>
 
-              <!-- Seçili Aşama Açıklama Baloncuğu -->
-              <div class="rounded-2xl border p-4 space-y-1.5 transition-all ${
+              <!-- Seçili Aşama Zengin Saha Kartı -->
+              <div class="rounded-2xl border p-4 space-y-3 transition-all ${
                 isDone ? 'border-ok-line bg-ok-soft' : isActive ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface-2'
               }">
-                <div class="flex items-center justify-between gap-2">
-                  <strong class="text-xs font-bold ${isDone ? 'text-ok' : isActive ? 'text-accent' : 'text-ink'}">${esc(info.title)}</strong>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <strong class="text-sm font-bold ${isDone ? 'text-ok' : isActive ? 'text-accent' : 'text-ink'}">${esc(info.title)}</strong>
                   <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                     isDone ? 'bg-ok-solid text-white' : isActive ? 'bg-accent-solid text-white' : 'bg-muted text-ink-3'
-                  }">${isDone ? 'Tamamlandı' : isActive ? 'Aktif Aşama' : 'Bekliyor'}</span>
+                  }">${isDone ? 'Tamamlandı' : isActive ? 'Şu An İşlemde' : 'Sırada Bekliyor'}</span>
                 </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                  <div class="rounded-xl bg-surface border border-line px-3 py-2 flex items-center gap-2">
+                    <i data-lucide="users" class="w-3.5 h-3.5 text-accent shrink-0"></i>
+                    <span class="text-ink-3">Sorumlu: <strong class="text-ink">${esc(viewedStage >= 2 && p.assignedTeam ? p.assignedTeam : info.unit)}</strong></span>
+                  </div>
+                  <div class="rounded-xl bg-surface border border-line px-3 py-2 flex items-center gap-2">
+                    <i data-lucide="clock" class="w-3.5 h-3.5 text-accent shrink-0"></i>
+                    <span class="text-ink-3">Tahmini Süre: <strong class="text-ink">${esc(info.eta)}</strong></span>
+                  </div>
+                </div>
+
                 <p class="text-xs text-ink-2 leading-relaxed">${esc(info.desc)}</p>
+
+                <!-- Saha İşlem Adımları Kontrol Listesi -->
+                <div class="rounded-xl bg-surface border border-line p-3 space-y-1.5">
+                  <div class="text-[11px] font-semibold text-ink-3 uppercase tracking-wide">Bu Aşamada Yapılan İşlemler</div>
+                  <ul class="space-y-1.5 text-xs">
+                    ${info.checklist.map((step, i) => {
+                      const stepDone = isDone || (isActive && i === 0);
+                      return `
+                        <li class="flex items-start gap-2 ${stepDone ? 'text-ink' : 'text-ink-3'}">
+                          <span class="mt-0.5 flex h-4 w-4 items-center justify-center rounded-full shrink-0 text-[10px] font-bold ${
+                            stepDone ? 'bg-ok-solid text-white' : isActive ? 'bg-accent-soft text-accent border border-accent-line' : 'bg-muted text-ink-3'
+                          }">${stepDone ? '✓' : (i + 1)}</span>
+                          <span>${esc(step)}</span>
+                        </li>
+                      `;
+                    }).join('')}
+                  </ul>
+                </div>
+
+                <!-- Vatandaş Bilgilendirme Notu -->
+                <div class="flex items-start gap-2 text-[11px] text-ink-2 pt-0.5">
+                  <i data-lucide="info" class="w-3.5 h-3.5 text-accent shrink-0 mt-0.5"></i>
+                  <span>${esc(info.citizenNote)}</span>
+                </div>
               </div>
 
-              ${(p.assignedTeam || p.stageNote) ? `
-                <div class="flex flex-wrap items-center gap-2 text-[11px]">
-                  ${p.assignedTeam ? `<span class="px-3 py-1 rounded-full border border-line bg-surface-2 text-ink-2">Ekip: <strong class="text-ink">${esc(p.assignedTeam)}</strong></span>` : ''}
-                  ${p.stageNote ? `<span class="px-3 py-1 rounded-full border border-line bg-surface-2 text-ink-2">${esc(p.stageNote)}</span>` : ''}
+              ${(p.stageNote || history.length > 0) ? `
+                <div class="rounded-2xl border border-line bg-surface-2 p-3.5 space-y-2">
+                  <div class="text-[11px] font-semibold text-ink-3 uppercase tracking-wide">Saha Kayıtları ve Ekip Notları</div>
+                  ${p.stageNote ? `<p class="text-xs text-ink"><strong>Son Ekip Notu:</strong> ${esc(p.stageNote)}</p>` : ''}
+                  ${history.length > 0 ? `
+                    <div class="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                      ${history.slice().reverse().map((h) => `
+                        <div class="flex items-center justify-between gap-2 rounded-lg bg-surface border border-line px-2.5 py-1.5 text-[11px]">
+                          <span class="text-ink-2"><strong>Aşama ${h.stage}/4</strong> · ${esc(h.team || h.by || 'MASKİ Ekibi')}${h.note ? ` — ${esc(h.note)}` : ''}</span>
+                          <span class="text-ink-3 shrink-0">${esc((h.at || '').slice(0, 16).replace('T', ' '))}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : ''}
                 </div>
               ` : ''}
 
@@ -1083,7 +1169,7 @@
         const marker = L.marker(p.coordinates, {
           icon: createCustomIcon(p.category, p.status),
         });
-        marker.bindPopup(buildPopupHtml(p, isMuni), { maxWidth: 320 });
+        marker.bindPopup(buildPopupHtml(p, isMuni), { maxWidth: 350 });
         marker.on('popupopen', () => {
           document.getElementById(`popup-stages-btn-${p.id}`)?.addEventListener('click', () => {
             openLeakStageModal(p);

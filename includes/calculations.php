@@ -214,3 +214,312 @@ function detectNightLeak(array $readings, float $minLitresPerHour = 5.0): array
         'reason' => $continuous ? 'continuous_flow' : 'normal',
     ];
 }
+
+// ============================================================================
+// BELEDİYE / MASKİ SU MALİYETİ HESAPLAMA MOTORU (2560 Md. 23 & Hidrolik Fizik)
+// ============================================================================
+
+const WATER_GRAVITY_CONSTANT = 9.81;        // m/s² (yerçekimi ivmesi)
+const KWH_JOULE_FACTOR = 3600.0;            // 1000 kg/m³ / 3.6e6 J/kWh = 1 / 3600
+const ENV_CONTRIBUTION_RATE = 0.01;         // 2872 sayılı Çevre Kanunu Md. 18/1-b (%1)
+const LEGAL_LOSS_TARGET_2023 = 0.30;        // Su Kayıpları Yönetmeliği büyükşehir 2023 hedefi (%30)
+const LEGAL_LOSS_TARGET_2028 = 0.25;        // Su Kayıpları Yönetmeliği büyükşehir 2028 hedefi (%25)
+
+/**
+ * Hidrolik pompa güç denkleminden 1 m³ su çıkarmanın fiziksel enerji tüketimini hesaplar.
+ * E_cikarma (kWh/m³) = (rho * g * H) / (3.6e6 * eta) = (9.81 * H) / (3600 * eta)
+ */
+function calculatePumpingEnergy(
+    float $headMeters,
+    float $efficiencyPercent,
+    float $electricityTLPerKwh,
+    float $extraKwhPerM3 = 0.0
+): array {
+    if ($headMeters < 0 || $electricityTLPerKwh < 0 || $extraKwhPerM3 < 0) {
+        throw new InvalidArgumentException('Basma yüksekliği, elektrik birim fiyatı ve ek enerji negatif olamaz.');
+    }
+    if ($efficiencyPercent < 10.0 || $efficiencyPercent > 100.0) {
+        throw new InvalidArgumentException('Pompa–motor bileşik verimi %10 ile %100 arasında olmalıdır.');
+    }
+
+    $eta = $efficiencyPercent / 100.0;
+    $pumpingKwhPerM3 = (WATER_GRAVITY_CONSTANT * $headMeters) / (KWH_JOULE_FACTOR * $eta);
+    $totalKwhPerM3 = $pumpingKwhPerM3 + $extraKwhPerM3;
+    $energyCostPerProducedM3TL = $totalKwhPerM3 * $electricityTLPerKwh;
+
+    return [
+        'headMeters' => round($headMeters, 2),
+        'efficiencyPercent' => round($efficiencyPercent, 2),
+        'electricityTLPerKwh' => round($electricityTLPerKwh, 4),
+        'pumpingKwhPerM3' => round($pumpingKwhPerM3, 4),
+        'extraKwhPerM3' => round($extraKwhPerM3, 4),
+        'totalKwhPerM3' => round($totalKwhPerM3, 4),
+        'energyCostPerProducedM3TL' => round($energyCostPerProducedM3TL, 4),
+    ];
+}
+
+/**
+ * 2560 sayılı Kanun Md. 23, AYM E:2011/6 K:2012/16, 2872 sayılı Kanun Md. 18/1-b ve
+ * Tarım ve Orman Bakanlığı Su Kayıpları Yönetmeliği çerçevesinde idare birim su maliyetini hesaplar.
+ */
+function calculateMunicipalWaterCost(array $input): array
+{
+    $producedM3 = (float) ($input['producedM3'] ?? 0);
+    $billedM3 = (float) ($input['billedM3'] ?? 0);
+    $energyMode = (string) ($input['energyMode'] ?? 'fizik');
+    $profitMarginPercent = (float) ($input['profitMarginPercent'] ?? 0);
+    $avgSalePriceTLPerM3 = (float) ($input['avgSalePriceTLPerM3'] ?? 0);
+
+    if ($producedM3 <= 0) {
+        throw new InvalidArgumentException('Şebekeye verilen (üretilen) su miktarı 0\'dan büyük olmalıdır.');
+    }
+    if ($billedM3 <= 0) {
+        throw new InvalidArgumentException('Faturalanan (satılabilir) su miktarı 0\'dan büyük olmalıdır.');
+    }
+    if ($billedM3 > $producedM3) {
+        throw new InvalidArgumentException('Faturalanan su miktarı, üretilen su miktarından büyük olamaz.');
+    }
+    if (!in_array($energyMode, ['fizik', 'fatura'], true)) {
+        throw new InvalidArgumentException('Enerji modu yalnızca "fizik" veya "fatura" olabilir.');
+    }
+    if ($profitMarginPercent < 0 || $profitMarginPercent > 100) {
+        throw new InvalidArgumentException('Planlanan kâr/yatırım oranı %0 ile %100 arasında olmalıdır.');
+    }
+    if ($avgSalePriceTLPerM3 < 0) {
+        throw new InvalidArgumentException('Ortalama satış fiyatı negatif olamaz.');
+    }
+
+    $pumpingResult = null;
+    $expensesIn = is_array($input['expenses'] ?? null) ? $input['expenses'] : [];
+
+    if ($energyMode === 'fizik') {
+        $pIn = is_array($input['pumping'] ?? null) ? $input['pumping'] : [];
+        $pumpingResult = calculatePumpingEnergy(
+            (float) ($pIn['headMeters'] ?? 250),
+            (float) ($pIn['efficiencyPercent'] ?? 65),
+            (float) ($pIn['electricityTLPerKwh'] ?? 0),
+            (float) ($pIn['extraKwhPerM3'] ?? 0)
+        );
+        $energyExpenseTL = $producedM3 * $pumpingResult['totalKwhPerM3'] * $pumpingResult['electricityTLPerKwh'];
+    } else {
+        $energyExpenseTL = (float) ($expensesIn['energy'] ?? 0);
+    }
+
+    $expenseItems = [
+        'energy' => $energyExpenseTL,
+        'personnel' => (float) ($expensesIn['personnel'] ?? 0),
+        'chemical' => (float) ($expensesIn['chemical'] ?? 0),
+        'maintenance' => (float) ($expensesIn['maintenance'] ?? 0),
+        'depreciation' => (float) ($expensesIn['depreciation'] ?? 0),
+        'other' => (float) ($expensesIn['other'] ?? 0),
+    ];
+
+    foreach ($expenseItems as $k => $v) {
+        if ($v < 0) {
+            throw new InvalidArgumentException("Gider kalemi negatif olamaz: {$k}");
+        }
+    }
+
+    $totalExpenseTL = array_sum($expenseItems);
+    $lossM3 = $producedM3 - $billedM3;
+    $lossRate = $lossM3 / $producedM3;
+    $lossPercent = $lossRate * 100.0;
+    $lossMultiplier = $producedM3 / $billedM3;
+
+    $unitCostProducedTL = $totalExpenseTL / $producedM3;
+    $unitCostBilledTL = $totalExpenseTL / $billedM3;
+    $lossBurdenPerBilledM3TL = $unitCostBilledTL - $unitCostProducedTL;
+    $wastedProductionCostTL = $lossM3 * $unitCostProducedTL;
+
+    $labels = [
+        'energy' => 'Elektrik / Enerji',
+        'personnel' => 'Personel Giderleri',
+        'chemical' => 'Arıtma, Kimyasal & Lab',
+        'maintenance' => 'Bakım, Onarım & Sondaj Yenileme',
+        'depreciation' => 'Amortisman & Finansman',
+        'other' => 'Diğer Yönetim Giderleri',
+    ];
+
+    $breakdown = [];
+    foreach ($expenseItems as $key => $amount) {
+        $breakdown[$key] = [
+            'label' => $labels[$key],
+            'amountTL' => round($amount, 2),
+            'sharePercent' => $totalExpenseTL > 0 ? round(($amount / $totalExpenseTL) * 100.0, 2) : 0.0,
+            'perProducedM3TL' => round($amount / $producedM3, 4),
+            'perBilledM3TL' => round($amount / $billedM3, 4),
+        ];
+    }
+
+    // 2560 Md. 23 + 2872 Md. 18/1-b (%1 Çevre Katkı Payı) dahil başabaş net tarife tabanı
+    $withProfitTL = $unitCostBilledTL * (1.0 + ($profitMarginPercent / 100.0));
+    $breakEvenTariffTL = $withProfitTL / (1.0 - ENV_CONTRIBUTION_RATE);
+
+    // Tarım ve Orman Bakanlığı 2028 Hedefi (%25 kayıp) simülasyonu
+    $meets2023Target = $lossRate <= LEGAL_LOSS_TARGET_2023;
+    $meets2028Target = $lossRate <= LEGAL_LOSS_TARGET_2028;
+    $targetProducedM3 = $billedM3 / (1.0 - LEGAL_LOSS_TARGET_2028);
+    $avoidableProductionM3 = max(0.0, $producedM3 - $targetProducedM3);
+    $energyPerProducedM3TL = $expenseItems['energy'] / $producedM3;
+    $potentialEnergySavingsTL = $avoidableProductionM3 * $energyPerProducedM3TL;
+    $newTotalExpenseAt2028TL = max(0.0, $totalExpenseTL - $potentialEnergySavingsTL);
+    $projectedUnitCostAt2028TL = $newTotalExpenseAt2028TL / $billedM3;
+
+    $revenueComparison = null;
+    if ($avgSalePriceTLPerM3 > 0) {
+        $grossRevenueTL = $billedM3 * $avgSalePriceTLPerM3;
+        $envContributionTL = $grossRevenueTL * ENV_CONTRIBUTION_RATE;
+        $netRevenueTL = $grossRevenueTL - $envContributionTL;
+        $netUnitRevenueTL = $avgSalePriceTLPerM3 * (1.0 - ENV_CONTRIBUTION_RATE);
+        $unitMarginTL = $netUnitRevenueTL - $unitCostBilledTL;
+        $totalMarginTL = $netRevenueTL - $totalExpenseTL;
+        $costRecoveryPercent = $totalExpenseTL > 0 ? ($netRevenueTL / $totalExpenseTL) * 100.0 : 0.0;
+
+        $revenueComparison = [
+            'avgSalePriceTLPerM3' => round($avgSalePriceTLPerM3, 2),
+            'grossRevenueTL' => round($grossRevenueTL, 2),
+            'envContributionTL' => round($envContributionTL, 2),
+            'netRevenueTL' => round($netRevenueTL, 2),
+            'netUnitRevenueTL' => round($netUnitRevenueTL, 2),
+            'unitMarginTL' => round($unitMarginTL, 2),
+            'totalMarginTL' => round($totalMarginTL, 2),
+            'costRecoveryPercent' => round($costRecoveryPercent, 2),
+            'isSubsidized' => $unitMarginTL < 0,
+        ];
+    }
+
+    return [
+        'energyMode' => $energyMode,
+        'pumping' => $pumpingResult,
+        'volumes' => [
+            'producedM3' => round($producedM3, 2),
+            'billedM3' => round($billedM3, 2),
+            'lossM3' => round($lossM3, 2),
+            'lossPercent' => round($lossPercent, 2),
+            'lossMultiplier' => round($lossMultiplier, 4),
+            'meets2023Target' => $meets2023Target,
+            'meets2028Target' => $meets2028Target,
+        ],
+        'totalExpenseTL' => round($totalExpenseTL, 2),
+        'breakdown' => $breakdown,
+        'unitCostProducedTL' => round($unitCostProducedTL, 2),
+        'unitCostBilledTL' => round($unitCostBilledTL, 2),
+        'lossBurdenPerBilledM3TL' => round($lossBurdenPerBilledM3TL, 2),
+        'wastedProductionCostTL' => round($wastedProductionCostTL, 2),
+        'profitMarginPercent' => round($profitMarginPercent, 2),
+        'envContributionRatePercent' => round(ENV_CONTRIBUTION_RATE * 100.0, 2),
+        'breakEvenTariffTL' => round($breakEvenTariffTL, 2),
+        'target2028Simulation' => [
+            'targetLossPercent' => 25.0,
+            'targetProducedM3' => round($targetProducedM3, 2),
+            'avoidableProductionM3' => round($avoidableProductionM3, 2),
+            'potentialEnergySavingsTL' => round($potentialEnergySavingsTL, 2),
+            'projectedUnitCostBilledTL' => round($projectedUnitCostAt2028TL, 2),
+        ],
+        'revenueComparison' => $revenueComparison,
+    ];
+}
+
+/**
+ * MASKİ abone fatura hesabı ve idare üretim maliyeti karşılaştırması.
+ * Kademe sınırları (mesken 12/22 m³), 30 gün üstü günlük orantı (Sayıştay 2019),
+ * atıksu oranı, konut ÇTV (4 TL/m³, GİB 2026 Seri No 59) ve %1 Çevre Katkı Payı.
+ */
+function calculateSubscriberBill(
+    array $tariff,
+    float $consumptionM3,
+    int $readingDays = 30,
+    bool $prorateOver30Days = true,
+    float $unitCostBilledTL = 0.0
+): array {
+    if ($consumptionM3 < 0) {
+        throw new InvalidArgumentException('Tüketim miktarı negatif olamaz.');
+    }
+    if ($readingDays < 1 || $readingDays > 365) {
+        throw new InvalidArgumentException('Okuma dönemi 1 ile 365 gün arasında olmalıdır.');
+    }
+
+    $group = (string) ($tariff['aboneGrubu'] ?? $tariff['AboneGrubu'] ?? 'mesken');
+    $baseLimit1 = (float) ($tariff['kademe1Sinir'] ?? $tariff['Kademe1Sinir'] ?? 12);
+    $baseLimit2 = (float) ($tariff['kademe2Sinir'] ?? $tariff['Kademe2Sinir'] ?? 22);
+    $p1 = (float) ($tariff['kademe1Fiyat'] ?? $tariff['Kademe1Fiyat'] ?? 0);
+    $p2 = (float) ($tariff['kademe2Fiyat'] ?? $tariff['Kademe2Fiyat'] ?? 0);
+    $p3 = (float) ($tariff['kademe3Fiyat'] ?? $tariff['Kademe3Fiyat'] ?? 0);
+    $wastewaterRate = (float) ($tariff['atiksuOrani'] ?? $tariff['AtiksuOrani'] ?? 0.50);
+    $ctvUnit = $group === 'isyeri' ? 0.0 : (float) ($tariff['ctvBirim'] ?? $tariff['CtvBirim'] ?? 4.00);
+    $waterVatRate = (float) ($tariff['suKdvOrani'] ?? $tariff['SuKdvOrani'] ?? 0.01);
+    $wastewaterVatRate = (float) ($tariff['atiksuKdvOrani'] ?? $tariff['AtiksuKdvOrani'] ?? 0.10);
+    $mode = (string) ($tariff['kademeModu'] ?? $tariff['KademeModu'] ?? 'dilimli');
+
+    if ($baseLimit1 <= 0 || $baseLimit2 <= $baseLimit1) {
+        throw new InvalidArgumentException('Kademe 2 sınırı, Kademe 1 sınırından büyük olmalıdır.');
+    }
+    if ($p1 < 0 || $p2 < 0 || $p3 < 0 || $wastewaterRate < 0 || $ctvUnit < 0 || $waterVatRate < 0 || $wastewaterVatRate < 0) {
+        throw new InvalidArgumentException('Tarife ve vergi oranları negatif olamaz.');
+    }
+
+    $prorateFactor = ($prorateOver30Days && $readingDays > 30) ? ($readingDays / 30.0) : 1.0;
+    $lim1 = $baseLimit1 * $prorateFactor;
+    $lim2 = $baseLimit2 * $prorateFactor;
+
+    $tiers = [];
+    if ($mode === 'tek_kademe') {
+        $activePrice = $consumptionM3 <= $lim1 ? $p1 : ($consumptionM3 <= $lim2 ? $p2 : $p3);
+        $tierLabel = $consumptionM3 <= $lim1 ? '1. Kademe' : ($consumptionM3 <= $lim2 ? '2. Kademe' : '3. Kademe');
+        $tiers[] = [
+            'tier' => $tierLabel . ' (Tek Kademe)',
+            'm3' => round($consumptionM3, 2),
+            'unitPriceTL' => round($activePrice, 2),
+            'amountTL' => round($consumptionM3 * $activePrice, 2),
+        ];
+        $waterTL = $consumptionM3 * $activePrice;
+    } else {
+        $q1 = min($consumptionM3, $lim1);
+        $q2 = max(0.0, min($consumptionM3, $lim2) - $lim1);
+        $q3 = max(0.0, $consumptionM3 - $lim2);
+        $tiers = [
+            ['tier' => '1. Kademe (0–' . round($lim1, 1) . ' m³)', 'm3' => round($q1, 2), 'unitPriceTL' => round($p1, 2), 'amountTL' => round($q1 * $p1, 2)],
+            ['tier' => '2. Kademe (' . round($lim1, 1) . '–' . round($lim2, 1) . ' m³)', 'm3' => round($q2, 2), 'unitPriceTL' => round($p2, 2), 'amountTL' => round($q2 * $p2, 2)],
+            ['tier' => '3. Kademe (' . round($lim2, 1) . ' m³+)', 'm3' => round($q3, 2), 'unitPriceTL' => round($p3, 2), 'amountTL' => round($q3 * $p3, 2)],
+        ];
+        $waterTL = ($q1 * $p1) + ($q2 * $p2) + ($q3 * $p3);
+    }
+
+    $wastewaterTL = $waterTL * $wastewaterRate;
+    $ctvTL = $consumptionM3 * $ctvUnit;
+    $waterVatTL = $waterTL * $waterVatRate;
+    $wastewaterVatTL = $wastewaterTL * $wastewaterVatRate;
+    $totalBillTL = $waterTL + $wastewaterTL + $ctvTL + $waterVatTL + $wastewaterVatTL;
+
+    $grossUtilityRevenueTL = $waterTL + $wastewaterTL;
+    $envContributionTL = $grossUtilityRevenueTL * ENV_CONTRIBUTION_RATE;
+    $netUtilityRevenueTL = $grossUtilityRevenueTL - $envContributionTL;
+    $estimatedProductionCostTL = $consumptionM3 * max(0.0, $unitCostBilledTL);
+    $utilityMarginTL = $netUtilityRevenueTL - $estimatedProductionCostTL;
+
+    return [
+        'group' => $group,
+        'consumptionM3' => round($consumptionM3, 2),
+        'readingDays' => $readingDays,
+        'prorateFactor' => round($prorateFactor, 4),
+        'effectiveLimit1' => round($lim1, 2),
+        'effectiveLimit2' => round($lim2, 2),
+        'mode' => $mode,
+        'tiers' => $tiers,
+        'waterTL' => round($waterTL, 2),
+        'wastewaterTL' => round($wastewaterTL, 2),
+        'ctvTL' => round($ctvTL, 2),
+        'waterVatTL' => round($waterVatTL, 2),
+        'wastewaterVatTL' => round($wastewaterVatTL, 2),
+        'totalBillTL' => round($totalBillTL, 2),
+        'effectiveBillPerM3TL' => $consumptionM3 > 0 ? round($totalBillTL / $consumptionM3, 2) : 0.0,
+        'utilityView' => [
+            'grossUtilityRevenueTL' => round($grossUtilityRevenueTL, 2),
+            'envContributionTL' => round($envContributionTL, 2),
+            'netUtilityRevenueTL' => round($netUtilityRevenueTL, 2),
+            'estimatedProductionCostTL' => round($estimatedProductionCostTL, 2),
+            'utilityMarginTL' => round($utilityMarginTL, 2),
+            'isSubsidized' => $unitCostBilledTL > 0 && $utilityMarginTL < 0,
+        ],
+    ];
+}

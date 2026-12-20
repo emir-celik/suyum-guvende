@@ -269,7 +269,7 @@
 
   function sliderTrackCss(value, min, max) {
     const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
-    return `background: linear-gradient(to right, #06b6d4 0%, #06b6d4 ${pct}%, rgba(148, 163, 184, 0.25) ${pct}%, rgba(148, 163, 184, 0.25) 100%);`;
+    return `background: linear-gradient(to right, var(--accent-solid) 0%, var(--accent-solid) ${pct}%, var(--muted) ${pct}%, var(--muted) 100%);`;
   }
 
   function pad2(n) {
@@ -345,7 +345,7 @@
       }
       el.innerHTML = `
         <div class="rounded-lg border px-3 py-2 text-xs ${badgeCls}">
-          <strong>Sunucu SQLite Analizi: </strong>${esc(msg)}
+          <strong>Gece Akış Analizi: </strong>${esc(msg)}
         </div>
       `;
     }
@@ -804,13 +804,13 @@
 
             <!-- Gerçek SQLite Gece Ölçüm Kaydı (NightReadingPanel) -->
             <div class="lg:col-span-5 card p-6 rounded-xl border border-line space-y-4">
-              <div class="flex items-center gap-2 border-b border-line pb-3">
-                <i data-lucide="database" class="w-4 h-4 text-accent"></i>
-                <div>
-                  <h3 class="text-sm font-bold text-ink">Gece Ölçüm Kaydı (SQLite Doğrulama)</h3>
-                  <p class="text-[11px] text-ink-3">02:00–05:00 arası sayaç okuması ekleyin; sunucu otomatik MNF analizi yapar.</p>
+                <div class="flex items-center gap-2 border-b border-line pb-3">
+                  <i data-lucide="moon" class="w-4 h-4 text-accent"></i>
+                  <div>
+                    <h3 class="text-sm font-bold text-ink">Gece Sayaç Okuması Ekle</h3>
+                    <p class="text-[11px] text-ink-3">02:00–05:00 arası sayaç okuması ekleyin; sistem olası sızıntıyı otomatik kontrol eder.</p>
+                  </div>
                 </div>
-              </div>
 
               <form id="ag-night-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                 <div>
@@ -1096,6 +1096,7 @@
         state.readingHour = parseInt(e.target.value, 10);
       });
       document.getElementById('ag-night-litres')?.addEventListener('input', (e) => {
+        if (/^0+\d/.test(e.target.value)) e.target.value = e.target.value.replace(/^0+(?=\d)/, '');
         state.readingLitres = e.target.value;
         const submitBtn = document.querySelector('#ag-night-form button[type="submit"]');
         const v = Number(state.readingLitres);
@@ -1119,7 +1120,7 @@
               litres,
             }),
           });
-          state.readingSuccess = `Ölçüm SQLite veritabanına kaydedildi (${pad2(state.readingHour)}:00 · ${litres} L).`;
+          state.readingSuccess = `Gece sayaç ölçümü kaydedildi (${pad2(state.readingHour)}:00 · ${litres} L).`;
           state.readingLitres = '';
           if (res.nightLeak) state.nightLeakStatus = res.nightLeak;
           fetchNightData();

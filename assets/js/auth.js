@@ -1,5 +1,5 @@
 (() => {
-  const { apiFetch, esc, refreshIcons, saveSession } = window.SuyumApi;
+  const { apiFetch, esc, getTheme, refreshIcons, saveSession, toggleTheme } = window.SuyumApi;
 
   const STRENGTH_BAR_COLORS = [
     'bg-rose-500',
@@ -112,85 +112,124 @@
     }
 
     function draw() {
+      const theme = getTheme();
       root.innerHTML = `
-        <div class="min-h-screen bg-[#060b16] text-slate-100 flex items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden">
-          <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-cover bg-center bg-no-repeat scale-105 opacity-85" style="background-image: url('public/images/auth-bg.jpg');"></div>
-          <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#040914]/75 via-[#060d1b]/55 to-[#04111d]/80"></div>
-          <div aria-hidden="true" class="pointer-events-none absolute -top-40 -left-40 h-96 w-96 rounded-full bg-cyan-500/15 blur-3xl"></div>
-          <div aria-hidden="true" class="pointer-events-none absolute -bottom-40 -right-40 h-96 w-96 rounded-full bg-emerald-500/15 blur-3xl"></div>
+        <div class="min-h-screen bg-canvas text-ink flex items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden">
+          <!-- Tam Ekran Doğal Manisa Arka Plan Fotoğrafı -->
+          <div aria-hidden="true" class="pointer-events-none fixed inset-0 bg-cover bg-center bg-no-repeat scale-[1.02]" style="background-image: url('public/images/manisa-bg.jpg');"></div>
+          <div aria-hidden="true" class="pointer-events-none fixed inset-0 auth-bg-scrim"></div>
 
-          <div class="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-cyan-300/20 bg-[#0b1324]/85 backdrop-blur-xl shadow-[0_24px_80px_rgba(2,12,27,0.75)] overflow-hidden animate-fade-in">
-            <!-- Sol Marka & Güvenlik Paneli -->
-            <aside class="lg:col-span-5 bg-gradient-to-br from-[#0e1b33]/80 via-[#0b1426]/70 to-[#08101e]/85 p-7 sm:p-9 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10">
-              <div class="space-y-6">
+          <!-- Sağ Üst Tema Değiştirici -->
+          <button type="button" id="auth-theme-toggle"
+            class="fixed top-4 right-4 z-20 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-surface border border-line text-xs font-semibold text-ink shadow-float hover:bg-surface-2 cursor-pointer transition-all"
+            title="Açık / koyu görünüm değiştir">
+            <i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}" class="w-3.5 h-3.5 text-accent"></i>
+            <span>${theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}</span>
+          </button>
+
+          <div class="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl border border-white/20 auth-card-glass shadow-float overflow-hidden animate-fade-in">
+            <!-- Sol Karşılama & Manisa Hikaye Paneli -->
+            <aside class="lg:col-span-5 relative p-7 sm:p-10 flex flex-col justify-between text-white overflow-hidden" style="background: linear-gradient(155deg, rgba(10, 74, 78, 0.90) 0%, rgba(14, 98, 92, 0.84) 55%, rgba(20, 76, 58, 0.92) 100%);">
+              <div aria-hidden="true" class="absolute inset-0 bg-cover bg-center opacity-30" style="background-image: url('public/images/manisa-bg.jpg');"></div>
+              <div aria-hidden="true" class="absolute inset-0" style="background: linear-gradient(160deg, rgba(9, 64, 68, 0.82) 0%, rgba(14, 88, 82, 0.72) 55%, rgba(16, 62, 48, 0.88) 100%);"></div>
+
+              <div class="relative z-10 space-y-7">
                 <div class="flex items-center gap-3">
-                  <span class="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-500/15 text-cyan-300">
-                    <i data-lucide="droplets" class="w-6 h-6"></i>
+                  <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-white">
+                    <i data-lucide="droplets" class="w-5 h-5"></i>
                   </span>
                   <div>
-                    <h1 class="text-xl font-bold tracking-tight text-white">SuyumGüvende</h1>
-                    <p class="text-xs text-cyan-300/80">Manisa Akıllı Su Yönetimi Platformu</p>
+                    <h1 class="font-display text-xl font-semibold tracking-tight text-white">SuyumGüvende</h1>
+                    <p class="text-xs text-white/80">Manisa'nın ortak su rehberi</p>
                   </div>
                 </div>
 
                 <div class="space-y-3">
-                  <h2 class="text-2xl font-semibold leading-snug text-white">
-                    Güvenli Hesap ve Çift Aşamalı Doğrulama
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/20 px-3 py-1 text-[11px] font-medium text-white/95">
+                    <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                    17 İlçe · 98 Mahalle
+                  </span>
+                  <h2 class="font-display text-2xl sm:text-3xl font-semibold leading-snug text-white">
+                    Manisa'nın her damlasına birlikte sahip çıkalım.
                   </h2>
-                  <p class="text-sm text-slate-300 leading-relaxed">
-                    Şebeke kaçak bildirimleri, hane tüketim takibi ve yağmur hasadı simülasyonlarına erişmek için
-                    hesabınıza giriş yapın veya doğrulamalı yeni hesap oluşturun.
+                  <p class="text-sm text-white/85 leading-relaxed">
+                    Sokaktaki bir su kaçağını paylaşmak, evindeki faturayı önceden görmek ya da yağmur suyundan
+                    tasarruf etmek için sade ve herkesin kullanabileceği bir alan.
                   </p>
                 </div>
 
-                <ul class="space-y-3 pt-2 text-sm text-slate-300">
+                <ul class="space-y-3.5 pt-1 text-sm text-white/90">
                   <li class="flex items-start gap-3">
-                    <i data-lucide="shield-check" class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5"></i>
+                    <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 shrink-0 mt-0.5">
+                      <i data-lucide="camera" class="w-4 h-4 text-white"></i>
+                    </span>
                     <span>
-                      <strong class="text-white block">6 Haneli E-posta Doğrulaması (2FA)</strong>
-                      Kayıt sırasında e-postanıza gönderilen tek kullanımlık kod girilmeden hesap başlatılmaz.
+                      <strong class="text-white block font-semibold">30 saniyede kaçak bildir</strong>
+                      <span class="text-xs text-white/80">Haritada yeri seç, fotoğraf ekle; mahalle ekibine hemen iletilsin.</span>
                     </span>
                   </li>
                   <li class="flex items-start gap-3">
-                    <i data-lucide="lock" class="w-5 h-5 text-cyan-400 shrink-0 mt-0.5"></i>
+                    <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 shrink-0 mt-0.5">
+                      <i data-lucide="home" class="w-4 h-4 text-white"></i>
+                    </span>
                     <span>
-                      <strong class="text-white block">Güçlü Parola Politikası &amp; Güvenli Özetleme</strong>
-                      Büyük/küçük harf, rakam ve özel karakter kuralları zorunludur; şifreler tuzlanarak özetlenir.
+                      <strong class="text-white block font-semibold">Evindeki gizli sızıntıyı yakala</strong>
+                      <span class="text-xs text-white/80">Yüksek fatura gelmeden gece akışındaki anormallikleri gör.</span>
+                    </span>
+                  </li>
+                  <li class="flex items-start gap-3">
+                    <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 shrink-0 mt-0.5">
+                      <i data-lucide="cloud-rain" class="w-4 h-4 text-white"></i>
+                    </span>
+                    <span>
+                      <strong class="text-white block font-semibold">Yağmur suyuyla tasarruf et</strong>
+                      <span class="text-xs text-white/80">Çatı alanına göre bahçe ve depo su kazancını kolayca hesapla.</span>
                     </span>
                   </li>
                 </ul>
               </div>
 
-              <p class="mt-8 pt-4 border-t border-white/10 text-xs text-slate-400">
-                Manisa Su Altyapısı İzleme &bull; Güvenli Oturum (HS256 JWT)
+              <p class="relative z-10 mt-8 pt-4 border-t border-white/20 text-xs text-white/75">
+                Vatandaşlar ve yerel su ekipleri için tek çatı altında
               </p>
             </aside>
 
             <!-- Sağ Form Paneli -->
-            <section class="lg:col-span-7 p-6 sm:p-9 flex flex-col justify-center">
+            <section class="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center bg-surface">
               ${(state.mode === 'login' || state.mode === 'register') ? `
-                <div role="tablist" aria-label="Kimlik doğrulama seçimi" class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#070d1a] border border-white/10 mb-6">
+                <div class="mb-6">
+                  <h3 class="font-display text-2xl font-semibold text-ink">
+                    ${state.mode === 'login' ? 'Hoş geldiniz' : 'Yeni hesap oluşturun'}
+                  </h3>
+                  <p class="text-xs sm:text-sm text-ink-3 mt-1">
+                    ${state.mode === 'login'
+                      ? 'Kaldığınız yerden devam etmek için giriş yapın.'
+                      : 'Ücretsiz hesabınızı oluşturun, mahallenizdeki su durumunu takip edin.'}
+                  </p>
+                </div>
+
+                <div role="tablist" aria-label="Kimlik doğrulama seçimi" class="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-surface-2 border border-line mb-6">
                   <button type="button" role="tab" aria-selected="${state.mode === 'login'}" data-switch-mode="login"
-                    class="py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${state.mode === 'login' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                    class="py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${state.mode === 'login' ? 'bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}">
                     Giriş Yap
                   </button>
                   <button type="button" role="tab" aria-selected="${state.mode === 'register'}" data-switch-mode="register"
-                    class="py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${state.mode === 'register' ? 'bg-cyan-600 text-white shadow' : 'text-slate-400 hover:text-white'}">
+                    class="py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${state.mode === 'register' ? 'bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}">
                     Kayıt Ol
                   </button>
                 </div>
               ` : ''}
 
               ${state.errorMsg ? `
-                <div role="alert" class="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-                  <i data-lucide="alert-circle" class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></i>
+                <div role="alert" class="mb-4 flex items-start gap-2.5 rounded-2xl border border-bad-line bg-bad-soft px-4 py-3 text-sm text-bad">
+                  <i data-lucide="alert-circle" class="w-4 h-4 shrink-0 mt-0.5"></i>
                   <span>${esc(state.errorMsg)}</span>
                 </div>
               ` : ''}
 
               ${state.infoMsg ? `
-                <div role="status" class="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-                  <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+                <div role="status" class="mb-4 flex items-start gap-2.5 rounded-2xl border border-ok-line bg-ok-soft px-4 py-3 text-sm text-ok">
+                  <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0 mt-0.5"></i>
                   <span>${esc(state.infoMsg)}</span>
                 </div>
               ` : ''}
@@ -206,75 +245,77 @@
     }
 
     function renderRightContent() {
+      const inputCls = 'w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line';
+
       if (state.mode === 'login') {
         return `
           <form id="auth-login-form" class="space-y-4" novalidate>
-            <div class="grid grid-cols-2 gap-2 p-1 rounded-lg bg-[#070d1a] border border-white/10">
+            <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-2 border border-line w-full">
               <button type="button" data-login-role="citizen"
-                class="py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${state.loginRole === 'citizen' ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-white'}">
+                class="flex-1 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all ${state.loginRole === 'citizen' ? 'bg-surface text-ink shadow-soft' : 'text-ink-3 hover:text-ink'}">
                 Vatandaş Girişi
               </button>
               <button type="button" data-login-role="municipality"
-                class="py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${state.loginRole === 'municipality' ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:text-white'}">
-                Yönetici / Belediye
+                class="flex-1 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all ${state.loginRole === 'municipality' ? 'bg-accent-soft text-accent border border-accent-line' : 'text-ink-3 hover:text-ink'}">
+                Belediye / Görevli Girişi
               </button>
             </div>
 
             ${state.loginRole === 'citizen' ? `
               <div>
-                <label for="login-email" class="block text-xs font-medium text-slate-300 mb-1.5">
-                  E-posta Adresi veya Kullanıcı Adı
+                <label for="login-email" class="block text-xs font-semibold text-ink-2 mb-1.5">
+                  E-posta Adresi
                 </label>
                 <div class="relative">
-                  <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <i data-lucide="mail" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                   <input id="login-email" type="text" autocomplete="username" value="${esc(state.loginEmail)}"
-                    placeholder="ornek@eposta.com veya admin"
-                    class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                    placeholder="ornek@eposta.com"
+                    class="${inputCls}" required />
                 </div>
               </div>
             ` : `
               <div>
-                <label for="login-muni-user" class="block text-xs font-medium text-slate-300 mb-1.5">
-                  Yetkili Kullanıcı Adı (admin / belediye)
+                <label for="login-muni-user" class="block text-xs font-semibold text-ink-2 mb-1.5">
+                  Görevli Kullanıcı Adı
                 </label>
                 <div class="relative">
-                  <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                  <input id="login-muni-user" type="text" value="${esc(state.muniUsername)}" placeholder="admin"
-                    class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+                  <i data-lucide="user-check" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="login-muni-user" type="text" value="${esc(state.muniUsername)}" placeholder="belediye veya admin"
+                    class="${inputCls}" />
                 </div>
               </div>
             `}
 
             <div>
               <div class="flex items-center justify-between mb-1.5">
-                <label for="login-password" class="block text-xs font-medium text-slate-300">Şifre</label>
+                <label for="login-password" class="block text-xs font-semibold text-ink-2">Şifre</label>
                 ${state.loginRole === 'citizen' ? `
-                  <button type="button" id="btn-goto-forgot" class="text-xs text-cyan-400 hover:underline cursor-pointer">
+                  <button type="button" id="btn-goto-forgot" class="text-xs font-medium text-accent hover:underline cursor-pointer">
                     Şifremi Unuttum
                   </button>
                 ` : ''}
               </div>
               <div class="relative">
-                <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="lock" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="login-password" type="${state.showLoginPw ? 'text' : 'password'}" autocomplete="current-password"
-                  value="${esc(state.loginPassword)}" placeholder="••••••••"
-                  class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                  value="${esc(state.loginPassword)}" placeholder="Şifrenizi girin"
+                  class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
                 <button type="button" id="btn-toggle-login-pw" aria-label="${state.showLoginPw ? 'Şifreyi gizle' : 'Şifreyi göster'}"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer">
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
                   <i data-lucide="${state.showLoginPw ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
                 </button>
               </div>
             </div>
 
             <button type="submit" ${state.loading ? 'disabled' : ''}
-              class="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-sm font-semibold text-white transition-colors cursor-pointer">
-              ${state.loading ? 'Giriş yapılıyor...' : state.loginRole === 'municipality' ? 'Belediye Yetkilisi Olarak Gir' : 'Giriş Yap'}
+              class="w-full py-3 rounded-xl bg-accent-solid bg-accent-solid-hover disabled:opacity-50 text-sm font-semibold text-white transition-all shadow-soft cursor-pointer">
+              ${state.loading ? 'Giriş yapılıyor...' : state.loginRole === 'municipality' ? 'Belediye Paneliyle Devam Et' : 'Giriş Yap'}
             </button>
 
-            <p class="text-center text-xs text-slate-400 pt-2">
+            <p class="text-center text-xs text-ink-3 pt-2">
               Henüz hesabınız yok mu?
-              <button type="button" data-switch-mode="register" class="text-cyan-400 hover:underline font-medium cursor-pointer ml-1">
-                Kayıt Olun
+              <button type="button" data-switch-mode="register" class="text-accent hover:underline font-semibold cursor-pointer ml-1">
+                Hemen Kayıt Olun
               </button>
             </p>
           </form>
@@ -291,55 +332,55 @@
         return `
           <form id="auth-register-form" class="space-y-4" novalidate>
             <div>
-              <label for="reg-fullname" class="block text-xs font-medium text-slate-300 mb-1.5">Ad Soyad</label>
+              <label for="reg-fullname" class="block text-xs font-semibold text-ink-2 mb-1.5">Ad Soyad</label>
               <div class="relative">
-                <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                <input id="reg-fullname" type="text" autocomplete="name" value="${esc(state.fullName)}" placeholder="Emir Çelik"
-                  class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                <i data-lucide="user" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <input id="reg-fullname" type="text" autocomplete="name" value="${esc(state.fullName)}" placeholder="Örn. Ayşe Yılmaz"
+                  class="${inputCls}" required />
               </div>
-              <p id="reg-name-hint" class="mt-1 text-xs text-amber-300 ${state.fullName.length > 0 && !nameValid ? '' : 'hidden'}">Ad ve soyad en az 2 kelimeden oluşmalıdır.</p>
+              <p id="reg-name-hint" class="mt-1 text-xs text-warn ${state.fullName.length > 0 && !nameValid ? '' : 'hidden'}">Lütfen adınızı ve soyadınızı birlikte yazın.</p>
             </div>
 
             <div>
-              <label for="reg-email" class="block text-xs font-medium text-slate-300 mb-1.5">E-posta Adresi</label>
+              <label for="reg-email" class="block text-xs font-semibold text-ink-2 mb-1.5">E-posta Adresi</label>
               <div class="relative">
-                <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="mail" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="reg-email" type="email" autocomplete="email" value="${esc(state.regEmail)}" placeholder="ornek@eposta.com"
-                  class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                  class="${inputCls}" required />
               </div>
-              <p id="reg-email-hint" class="mt-1 text-xs text-rose-300 ${state.regEmail.length > 0 && !emailValid ? '' : 'hidden'}">Geçerli bir e-posta adresi formatı girin (örn. ad@alanadi.com).</p>
+              <p id="reg-email-hint" class="mt-1 text-xs text-bad ${state.regEmail.length > 0 && !emailValid ? '' : 'hidden'}">Geçerli bir e-posta adresi girin (örn. ad@alanadi.com).</p>
             </div>
 
             <div>
-              <label for="reg-password" class="block text-xs font-medium text-slate-300 mb-1.5">Şifre</label>
+              <label for="reg-password" class="block text-xs font-semibold text-ink-2 mb-1.5">Şifre</label>
               <div class="relative">
-                <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="lock" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="reg-password" type="${state.showRegPw ? 'text' : 'password'}" autocomplete="new-password"
-                  value="${esc(state.regPassword)}" placeholder="En az 8 karakter, güçlü şifre"
-                  class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                  value="${esc(state.regPassword)}" placeholder="En az 8 karakterli şifre belirleyin"
+                  class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
                 <button type="button" id="btn-toggle-reg-pw" aria-label="${state.showRegPw ? 'Şifreyi gizle' : 'Şifreyi göster'}"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer">
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
                   <i data-lucide="${state.showRegPw ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
                 </button>
               </div>
 
-              <div id="reg-pw-meter" class="mt-2.5 space-y-2 rounded-xl bg-[#070d1a]/80 border border-white/10 p-3"></div>
+              <div id="reg-pw-meter" class="mt-2.5 space-y-2 rounded-2xl bg-surface-2 border border-line p-3"></div>
             </div>
 
             <div>
-              <label for="reg-password-confirm" class="block text-xs font-medium text-slate-300 mb-1.5">Şifre Tekrar</label>
+              <label for="reg-password-confirm" class="block text-xs font-semibold text-ink-2 mb-1.5">Şifre Tekrar</label>
               <div class="relative">
-                <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="lock" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="reg-password-confirm" type="${state.showRegPw ? 'text' : 'password'}" autocomplete="new-password"
-                  value="${esc(state.regPasswordConfirm)}" placeholder="Şifreyi tekrar girin"
-                  class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                  value="${esc(state.regPasswordConfirm)}" placeholder="Şifrenizi tekrar yazın"
+                  class="${inputCls}" required />
               </div>
-              <p id="reg-pw2-hint" class="mt-1 text-xs text-rose-300 ${state.regPasswordConfirm.length > 0 && !passwordsMatch ? '' : 'hidden'}">Şifreler eşleşmiyor.</p>
+              <p id="reg-pw2-hint" class="mt-1 text-xs text-bad ${state.regPasswordConfirm.length > 0 && !passwordsMatch ? '' : 'hidden'}">Girdiğiniz şifreler eşleşmiyor.</p>
             </div>
 
             <button id="reg-submit-btn" type="submit" ${canSubmit ? '' : 'disabled'}
-              class="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-white transition-colors cursor-pointer">
-              ${state.loading ? 'Doğrulama kodu gönderiliyor...' : 'Kayıt Ol ve Doğrulama Kodu Gönder'}
+              class="w-full py-3 rounded-xl bg-accent-solid bg-accent-solid-hover disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-white transition-all shadow-soft cursor-pointer">
+              ${state.loading ? 'Doğrulama kodu gönderiliyor...' : 'Hesap Oluştur ve Kodu Gönder'}
             </button>
           </form>
         `;
@@ -349,27 +390,27 @@
         const fullCode = state.otpDigits.join('');
         return `
           <form id="auth-verify-form" class="space-y-5">
-            <button type="button" data-switch-mode="register" class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer">
+            <button type="button" data-switch-mode="register" class="inline-flex items-center gap-1.5 text-xs font-medium text-ink-3 hover:text-ink cursor-pointer">
               <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
               Kayıt bilgilerine dön
             </button>
 
-            <div class="space-y-1.5">
-              <div class="inline-flex items-center gap-2 text-cyan-300 text-sm font-semibold">
-                <i data-lucide="key-round" class="w-4 h-4"></i>
-                <span>Çift Aşamalı E-posta Doğrulaması</span>
+            <div class="space-y-2">
+              <div class="inline-flex items-center gap-2 text-accent text-sm font-semibold">
+                <i data-lucide="mail-check" class="w-4 h-4"></i>
+                <span>E-posta Doğrulaması</span>
               </div>
-              <p class="text-sm text-slate-300">
-                <strong class="text-white">${esc(state.pendingEmail)}</strong> adresine gönderilen 6 haneli doğrulama kodunu
-                girin. Kod doğrulanmadan hesabınız aktif edilmez.
+              <h3 class="font-display text-2xl font-semibold text-ink">6 haneli kodu girin</h3>
+              <p class="text-sm text-ink-2">
+                <strong class="text-ink">${esc(state.pendingEmail)}</strong> adresine gönderdiğimiz doğrulama kodunu aşağıya yazın.
               </p>
               ${state.deliveryMode === 'smtp' && state.senderEmail ? `
-                <p class="text-xs text-cyan-300/90">Gönderen e-posta: ${esc(state.senderEmail)}</p>
+                <p class="text-xs text-accent">Gönderen adres: ${esc(state.senderEmail)}</p>
               ` : ''}
               ${state.deliveryMode === 'dev_console' ? `
-                <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200 space-y-1">
-                  <div>Geliştirici modu: SMTP tanımlı olmadığı için 6 haneli doğrulama kodu yerel olarak üretildi.</div>
-                  ${state.devCodeHint ? `<div>Demo Doğrulama Kodu: <code class="font-mono font-bold text-sm text-cyan-300 tracking-widest">${esc(state.devCodeHint)}</code></div>` : ''}
+                <div class="rounded-2xl border border-warn-line bg-warn-soft p-3 text-xs text-warn space-y-1">
+                  <div>Yerel deneme modunda doğrulama kodu doğrudan burada gösterilir.</div>
+                  ${state.devCodeHint ? `<div>Doğrulama Kodu: <code class="font-mono font-bold text-sm text-ink tracking-widest">${esc(state.devCodeHint)}</code></div>` : ''}
                 </div>
               ` : ''}
             </div>
@@ -378,19 +419,19 @@
               ${state.otpDigits.map((d, idx) => `
                 <input type="text" inputmode="numeric" maxlength="6" data-otp-idx="${idx}"
                   aria-label="Doğrulama kodu ${idx + 1}. hane" value="${esc(d)}"
-                  class="w-12 h-14 text-center text-xl font-bold rounded-xl bg-[#070d1a] border border-white/20 text-cyan-300 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/30" />
+                  class="w-12 h-14 text-center text-xl font-bold rounded-2xl bg-surface-2 border border-line-strong text-accent focus:bg-surface focus:border-accent-line" />
               `).join('')}
             </div>
 
             <button id="verify-submit-btn" type="submit" ${state.loading || fullCode.length !== 6 ? 'disabled' : ''}
-              class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-white transition-colors cursor-pointer">
-              ${state.loading ? 'Doğrulanıyor...' : 'Kodu Doğrula ve Hesabı Başlat'}
+              class="w-full py-3 rounded-xl bg-ok-solid hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-white transition-all shadow-soft cursor-pointer">
+              ${state.loading ? 'Doğrulanıyor...' : 'Doğrula ve Giriş Yap'}
             </button>
 
-            <div class="flex items-center justify-between text-xs text-slate-400 pt-1">
+            <div class="flex items-center justify-between text-xs text-ink-3 pt-1">
               <span>Kod 10 dakika geçerlidir.</span>
               <button type="button" id="btn-resend-otp" ${state.cooldown > 0 || state.loading ? 'disabled' : ''}
-                class="inline-flex items-center gap-1.5 text-cyan-400 hover:text-cyan-300 disabled:text-slate-500 disabled:cursor-not-allowed cursor-pointer">
+                class="inline-flex items-center gap-1.5 font-semibold text-accent hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 <span id="lbl-resend-otp">${state.cooldown > 0 ? `Tekrar gönder (${state.cooldown}s)` : 'Tekrar kod gönder'}</span>
               </button>
@@ -402,27 +443,27 @@
       if (state.mode === 'forgot') {
         return `
           <form id="auth-forgot-form" class="space-y-4" novalidate>
-            <button type="button" data-switch-mode="login" class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer">
+            <button type="button" data-switch-mode="login" class="inline-flex items-center gap-1.5 text-xs font-medium text-ink-3 hover:text-ink cursor-pointer">
               <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
               Giriş ekranına dön
             </button>
             <div class="space-y-1">
-              <h3 class="text-base font-semibold text-white">Şifre Sıfırlama</h3>
-              <p class="text-xs text-slate-400">
-                Doğrulanmış e-posta adresinize 6 haneli şifre sıfırlama kodu gönderilecektir.
+              <h3 class="font-display text-2xl font-semibold text-ink">Şifrenizi mi unuttunuz?</h3>
+              <p class="text-xs sm:text-sm text-ink-3">
+                Kayıtlı e-posta adresinizi yazın, yeni şifre belirlemeniz için 6 haneli kod gönderelim.
               </p>
             </div>
             <div>
-              <label for="forgot-email" class="block text-xs font-medium text-slate-300 mb-1.5">E-posta Adresi</label>
+              <label for="forgot-email" class="block text-xs font-semibold text-ink-2 mb-1.5">E-posta Adresi</label>
               <div class="relative">
-                <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="mail" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="forgot-email" type="email" value="${esc(state.resetEmail)}" placeholder="ornek@eposta.com"
-                  class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                  class="${inputCls}" required />
               </div>
             </div>
             <button type="submit" ${state.loading ? 'disabled' : ''}
-              class="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer">
-              ${state.loading ? 'Kod gönderiliyor...' : '6 Haneli Sıfırlama Kodu Gönder'}
+              class="w-full py-3 rounded-xl bg-accent-solid bg-accent-solid-hover disabled:opacity-50 text-sm font-semibold text-white shadow-soft cursor-pointer">
+              ${state.loading ? 'Kod gönderiliyor...' : 'Sıfırlama Kodu Gönder'}
             </button>
           </form>
         `;
@@ -434,44 +475,44 @@
       const canReset = !state.loading && state.resetCode.length === 6 && resetEval.valid && resetMatch;
       return `
         <form id="auth-reset-form" class="space-y-4" novalidate>
-          <button type="button" data-switch-mode="forgot" class="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer">
+          <button type="button" data-switch-mode="forgot" class="inline-flex items-center gap-1.5 text-xs font-medium text-ink-3 hover:text-ink cursor-pointer">
             <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
             E-postayı değiştir
           </button>
           <div class="space-y-1">
-            <h3 class="text-base font-semibold text-white">Yeni Şifre Belirle</h3>
-            <p class="text-xs text-slate-400">
-              <strong class="text-white">${esc(state.resetEmail)}</strong> adresine gönderilen 6 haneli kodu ve yeni güçlü şifrenizi girin.
+            <h3 class="font-display text-2xl font-semibold text-ink">Yeni şifre belirleyin</h3>
+            <p class="text-xs sm:text-sm text-ink-3">
+              <strong class="text-ink">${esc(state.resetEmail)}</strong> adresine gelen 6 haneli kodu ve yeni şifrenizi girin.
             </p>
-            ${state.devCodeHint ? `<p class="text-xs text-amber-300">Geliştirici modu sıfırlama kodu: <code class="font-mono font-bold text-cyan-300">${esc(state.devCodeHint)}</code></p>` : ''}
+            ${state.devCodeHint ? `<p class="text-xs text-warn">Yerel sıfırlama kodu: <code class="font-mono font-bold text-ink">${esc(state.devCodeHint)}</code></p>` : ''}
           </div>
           <div>
-            <label for="reset-code" class="block text-xs font-medium text-slate-300 mb-1.5">6 Haneli Sıfırlama Kodu</label>
+            <label for="reset-code" class="block text-xs font-semibold text-ink-2 mb-1.5">6 Haneli Sıfırlama Kodu</label>
             <input id="reset-code" type="text" inputmode="numeric" maxlength="6" value="${esc(state.resetCode)}" placeholder="123456"
-              class="w-full px-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-center text-lg font-bold tracking-[0.4em] text-cyan-300 focus:outline-none focus:border-cyan-400" required />
+              class="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-line text-center text-lg font-bold tracking-[0.4em] text-accent focus:bg-surface focus:border-accent-line" required />
           </div>
           <div>
-            <label for="reset-password" class="block text-xs font-medium text-slate-300 mb-1.5">Yeni Şifre</label>
+            <label for="reset-password" class="block text-xs font-semibold text-ink-2 mb-1.5">Yeni Şifre</label>
             <div class="relative">
-              <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <i data-lucide="lock" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
               <input id="reset-password" type="${state.showResetPw ? 'text' : 'password'}" value="${esc(state.resetPassword)}"
-                placeholder="En az 8 karakter, güçlü şifre"
-                class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+                placeholder="En az 8 karakterli yeni şifre"
+                class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
               <button type="button" id="btn-toggle-reset-pw" aria-label="${state.showResetPw ? 'Şifreyi gizle' : 'Şifreyi göster'}"
-                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer">
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
                 <i data-lucide="${state.showResetPw ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
               </button>
             </div>
             <ul id="reset-pw-rules" class="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-2 text-[11px]"></ul>
           </div>
           <div>
-            <label for="reset-password-confirm" class="block text-xs font-medium text-slate-300 mb-1.5">Yeni Şifre Tekrar</label>
+            <label for="reset-password-confirm" class="block text-xs font-semibold text-ink-2 mb-1.5">Yeni Şifre Tekrar</label>
             <input id="reset-password-confirm" type="${state.showResetPw ? 'text' : 'password'}" value="${esc(state.resetPasswordConfirm)}"
-              placeholder="Şifreyi tekrar girin"
-              class="w-full px-4 py-2.5 rounded-xl bg-[#070d1a] border border-white/15 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" required />
+              placeholder="Şifrenizi tekrar yazın"
+              class="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
           </div>
           <button id="reset-submit-btn" type="submit" ${canReset ? '' : 'disabled'}
-            class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-semibold text-white cursor-pointer">
+            class="w-full py-3 rounded-xl bg-ok-solid hover:opacity-95 disabled:opacity-50 text-sm font-semibold text-white shadow-soft cursor-pointer">
             ${state.loading ? 'Güncelleniyor...' : 'Şifreyi Güncelle'}
           </button>
         </form>
@@ -490,15 +531,15 @@
 
       const emailEl = document.getElementById('reg-email');
       if (emailEl) {
-        emailEl.className = `w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border text-sm text-white placeholder-slate-500 focus:outline-none ${
-          state.regEmail.length === 0 ? 'border-white/15 focus:border-cyan-400' : emailValid ? 'border-emerald-500/60 focus:border-emerald-400' : 'border-rose-500/60 focus:border-rose-400'
+        emailEl.className = `w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border text-sm text-ink placeholder:text-ink-3 focus:bg-surface ${
+          state.regEmail.length === 0 ? 'border-line' : emailValid ? 'border-ok-line' : 'border-bad-line'
         }`;
       }
 
       const pw2El = document.getElementById('reg-password-confirm');
       if (pw2El) {
-        pw2El.className = `w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#070d1a] border text-sm text-white placeholder-slate-500 focus:outline-none ${
-          state.regPasswordConfirm.length === 0 ? 'border-white/15 focus:border-cyan-400' : passwordsMatch ? 'border-emerald-500/60 focus:border-emerald-400' : 'border-rose-500/60 focus:border-rose-400'
+        pw2El.className = `w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border text-sm text-ink placeholder:text-ink-3 focus:bg-surface ${
+          state.regPasswordConfirm.length === 0 ? 'border-line' : passwordsMatch ? 'border-ok-line' : 'border-bad-line'
         }`;
       }
 
@@ -506,18 +547,18 @@
       if (meter) {
         meter.innerHTML = `
           <div class="flex items-center justify-between text-xs">
-            <span class="text-slate-400">Şifre Gücü</span>
-            <span class="font-semibold text-slate-200">${esc(pwEval.strengthLabel)}</span>
+            <span class="text-ink-3">Şifre Gücü</span>
+            <span class="font-semibold text-ink">${esc(pwEval.strengthLabel)}</span>
           </div>
           <div class="grid grid-cols-5 gap-1.5">
             ${[0, 1, 2, 3, 4].map((idx) => `
-              <div class="h-1.5 rounded-full transition-colors ${state.regPassword.length > 0 && idx <= pwEval.score ? STRENGTH_BAR_COLORS[pwEval.score] : 'bg-slate-800'}"></div>
+              <div class="h-1.5 rounded-full transition-colors ${state.regPassword.length > 0 && idx <= pwEval.score ? STRENGTH_BAR_COLORS[pwEval.score] : 'bg-muted'}"></div>
             `).join('')}
           </div>
           <ul class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
             ${pwEval.rules.map((rule) => `
-              <li class="flex items-center gap-1.5 ${rule.passed ? 'text-emerald-300' : 'text-slate-400'}">
-                <span class="font-bold ${rule.passed ? 'text-emerald-400' : 'text-slate-600'}">✓</span>
+              <li class="flex items-center gap-1.5 ${rule.passed ? 'text-ok' : 'text-ink-3'}">
+                <span class="font-bold ${rule.passed ? 'text-ok' : 'text-ink-3 opacity-50'}">✓</span>
                 <span>${esc(rule.label)}</span>
               </li>
             `).join('')}
@@ -537,8 +578,8 @@
       const list = document.getElementById('reset-pw-rules');
       if (list) {
         list.innerHTML = ev.rules.map((r) => `
-          <li class="flex items-center gap-1.5 ${r.passed ? 'text-emerald-300' : 'text-slate-400'}">
-            <span class="font-bold ${r.passed ? 'text-emerald-400' : 'text-slate-600'}">✓</span>
+          <li class="flex items-center gap-1.5 ${r.passed ? 'text-ok' : 'text-ink-3'}">
+            <span class="font-bold ${r.passed ? 'text-ok' : 'text-ink-3 opacity-50'}">✓</span>
             <span>${esc(r.label)}</span>
           </li>
         `).join('');
@@ -550,6 +591,11 @@
     }
 
     function bindEvents() {
+      document.getElementById('auth-theme-toggle')?.addEventListener('click', () => {
+        toggleTheme();
+        draw();
+      });
+
       root.querySelectorAll('[data-switch-mode]').forEach((btn) => {
         btn.addEventListener('click', () => switchMode(btn.getAttribute('data-switch-mode')));
       });
