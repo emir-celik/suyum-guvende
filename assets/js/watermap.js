@@ -1001,7 +1001,7 @@
             fillColor: '#050b14',
             fillOpacity: 0.88,
             weight: 2.5,
-            color: '#0d7a81',
+            color: '#0d5bab',
             opacity: 1,
           },
         }).addTo(maskLayerGroup);
@@ -1272,7 +1272,7 @@
       if (!navigator.geolocation) return;
       navigator.geolocation.getCurrentPosition(({ coords }) => {
         mapInstance?.setView([coords.latitude, coords.longitude], 14);
-      });
+      }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
     });
     document.getElementById('wm-toolbar-district')?.addEventListener('change', (e) => {
       handleSelectDistrict(e.target.value);

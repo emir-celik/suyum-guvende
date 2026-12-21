@@ -127,70 +127,54 @@
             <span>${theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}</span>
           </button>
 
-          <div class="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl border border-white/20 auth-card-glass shadow-float overflow-hidden animate-fade-in">
+          <div class="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-white/10 auth-card-glass shadow-float overflow-hidden animate-fade-in">
             <!-- Sol Karşılama & Manisa Hikaye Paneli -->
-            <aside class="lg:col-span-5 relative p-7 sm:p-10 flex flex-col justify-between text-white overflow-hidden" style="background: linear-gradient(155deg, rgba(10, 74, 78, 0.90) 0%, rgba(14, 98, 92, 0.84) 55%, rgba(20, 76, 58, 0.92) 100%);">
-              <div aria-hidden="true" class="absolute inset-0 bg-cover bg-center opacity-30" style="background-image: url('public/images/manisa-bg.jpg');"></div>
-              <div aria-hidden="true" class="absolute inset-0" style="background: linear-gradient(160deg, rgba(9, 64, 68, 0.82) 0%, rgba(14, 88, 82, 0.72) 55%, rgba(16, 62, 48, 0.88) 100%);"></div>
+            <aside class="auth-brand-panel lg:col-span-5 relative p-6 sm:p-10 flex flex-col justify-between text-white overflow-hidden">
+              <div aria-hidden="true" class="absolute inset-0 bg-cover bg-center opacity-[0.12]" style="background-image: url('public/images/manisa-bg.jpg');"></div>
 
-              <div class="relative z-10 space-y-7">
+              <div class="relative z-10 space-y-5 lg:space-y-7">
                 <div class="flex items-center gap-3">
-                  <span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-white">
+                  <span class="civic-brand-mark flex h-11 w-11 items-center justify-center rounded-xl border border-white/20">
                     <i data-lucide="droplets" class="w-5 h-5"></i>
                   </span>
                   <div>
-                    <h1 class="font-display text-xl font-semibold tracking-tight text-white">SuyumGüvende</h1>
-                    <p class="text-xs text-white/80">Manisa'nın ortak su rehberi</p>
+                    <h1 class="font-display text-xl font-extrabold tracking-tight text-white">SuyumGüvende</h1>
+                    <p class="text-xs text-white/75">Manisa Ortak Su Hizmetleri Platformu</p>
                   </div>
                 </div>
 
                 <div class="space-y-3">
-                  <span class="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/20 px-3 py-1 text-[11px] font-medium text-white/95">
-                    <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
-                    17 İlçe · 98 Mahalle
-                  </span>
-                  <h2 class="font-display text-2xl sm:text-3xl font-semibold leading-snug text-white">
-                    Manisa'nın her damlasına birlikte sahip çıkalım.
+                  <p class="civic-hero-eyebrow text-[11px] font-bold uppercase">17 İlçe · 98 Mahalle</p>
+                  <h2 class="font-display text-2xl sm:text-[28px] font-extrabold leading-tight text-white">
+                    Vatandaş bildirir, belediye çözer, şehir kazanır.
                   </h2>
-                  <p class="text-sm text-white/85 leading-relaxed">
-                    Sokaktaki bir su kaçağını paylaşmak, evindeki faturayı önceden görmek ya da yağmur suyundan
-                    tasarruf etmek için sade ve herkesin kullanabileceği bir alan.
+                  <p class="hidden sm:block text-sm text-white/80 leading-relaxed">
+                    Su arızası ve kaçak bildirimlerini, kesinti duyurularını ve tasarruf araçlarını
+                    vatandaşlar ile belediye su ekipleri için tek bir kanalda topluyoruz.
                   </p>
                 </div>
 
-                <ul class="space-y-3.5 pt-1 text-sm text-white/90">
-                  <li class="flex items-start gap-3">
-                    <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 shrink-0 mt-0.5">
-                      <i data-lucide="camera" class="w-4 h-4 text-white"></i>
-                    </span>
-                    <span>
-                      <strong class="text-white block font-semibold">30 saniyede kaçak bildir</strong>
-                      <span class="text-xs text-white/80">Haritada yeri seç, fotoğraf ekle; mahalle ekibine hemen iletilsin.</span>
-                    </span>
-                  </li>
-                  <li class="flex items-start gap-3">
-                    <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 shrink-0 mt-0.5">
-                      <i data-lucide="home" class="w-4 h-4 text-white"></i>
-                    </span>
-                    <span>
-                      <strong class="text-white block font-semibold">Evindeki gizli sızıntıyı yakala</strong>
-                      <span class="text-xs text-white/80">Yüksek fatura gelmeden gece akışındaki anormallikleri gör.</span>
-                    </span>
-                  </li>
-                  <li class="flex items-start gap-3">
-                    <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 shrink-0 mt-0.5">
-                      <i data-lucide="cloud-rain" class="w-4 h-4 text-white"></i>
-                    </span>
-                    <span>
-                      <strong class="text-white block font-semibold">Yağmur suyuyla tasarruf et</strong>
-                      <span class="text-xs text-white/80">Çatı alanına göre bahçe ve depo su kazancını kolayca hesapla.</span>
-                    </span>
-                  </li>
-                </ul>
+                <div class="hidden lg:grid grid-cols-1 gap-3 text-sm">
+                  <div class="rounded-xl border border-white/15 bg-white/[0.06] p-4">
+                    <p class="flex items-center gap-2 font-bold text-white"><i data-lucide="users" class="w-4 h-4 text-[color:var(--brand-gold)]"></i>Vatandaşlar için</p>
+                    <ul class="mt-2 space-y-1.5 text-xs text-white/80">
+                      <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Arıza ve kaçağı konum + fotoğrafla bildirme</li>
+                      <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Başvurunun hangi aşamada olduğunu takip</li>
+                      <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Evdeki gizli sızıntıyı fatura gelmeden görme</li>
+                    </ul>
+                  </div>
+                  <div class="rounded-xl border border-white/15 bg-white/[0.06] p-4">
+                    <p class="flex items-center gap-2 font-bold text-white"><i data-lucide="landmark" class="w-4 h-4 text-[color:var(--brand-gold)]"></i>Belediye ekipleri için</p>
+                    <ul class="mt-2 space-y-1.5 text-xs text-white/80">
+                      <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>İhbarları doğrulama, ekip atama, 4 aşamalı takip</li>
+                      <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>İlçe su dengesi, kayıp-kaçak ve maliyet analizi</li>
+                    </ul>
+                  </div>
+                </div>
               </div>
 
-              <p class="relative z-10 mt-8 pt-4 border-t border-white/20 text-xs text-white/75">
-                Vatandaşlar ve yerel su ekipleri için tek çatı altında
+              <p class="hidden lg:flex relative z-10 mt-8 pt-4 border-t border-white/15 text-xs text-white/70 items-center gap-2">
+                <i data-lucide="phone" class="w-3.5 h-3.5 shrink-0"></i><span>Acil su arızaları için <strong class="text-white">185</strong> numaralı hattı arayabilirsiniz.</span>
               </p>
             </aside>
 

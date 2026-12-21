@@ -1,110 +1,122 @@
+/* ==========================================================================
+   SuyumGüvende — Kamu Hizmeti Tasarım Sistemi
+   Hedef kitle: Belediye ekipleri + Manisa vatandaşları
+   İlkeler: güven veren kurumsal lacivert, yüksek okunurluk (WCAG AA),
+   sade ve düzenli bileşenler, net durum renkleri.
+   ========================================================================== */
 :root {
   color-scheme: light;
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  /* Ege Kaynağı — Sıcak keten zemin, temiz beyaz kartlar, derin kaynak turkuazı */
-  --canvas: #f5f2eb;
+  /* Kurumsal zemin */
+  --canvas: #f2f5f9;
   --surface: #ffffff;
-  --surface-2: #f0ece2;
-  --muted: #e6e0d4;
-  --line: #e2dcd0;
-  --line-strong: #cfc7b7;
+  --surface-2: #f5f7fb;
+  --muted: #e5eaf1;
+  --line: #dbe2eb;
+  --line-strong: #c2ccd9;
 
-  --ink: #182527;
-  --ink-2: #3b4c4f;
-  --ink-3: #647578;
+  --ink: #0f1c2e;
+  --ink-2: #324258;
+  --ink-3: #56657b;
 
-  --accent: #0a686e;
-  --accent-solid: #0d7a81;
-  --accent-solid-hover: #085d63;
-  --accent-soft: #e2f3f2;
-  --accent-line: #a4d5d6;
+  /* Marka: kamu laciverti + su mavisi */
+  --brand-deep: #0a2440;
+  --brand-deep-2: #0f3460;
+  --brand-gold: #f2b544;
 
-  --ok: #1b6e4c;
-  --ok-solid: #21835a;
-  --ok-soft: #e3f4eb;
-  --ok-line: #a4d9be;
+  --accent: #0b4f96;
+  --accent-solid: #0d5bab;
+  --accent-solid-hover: #0a4a8d;
+  --accent-soft: #e7f0fb;
+  --accent-line: #b5cdeb;
 
-  --warn: #9a5111;
-  --warn-solid: #c26a19;
-  --warn-soft: #fbf0df;
-  --warn-line: #e9c593;
+  --ok: #17663f;
+  --ok-solid: #1d7a4c;
+  --ok-soft: #e4f4ea;
+  --ok-line: #a3d6b8;
 
-  --bad: #b83a27;
-  --bad-solid: #cc4430;
-  --bad-solid-hover: #a83322;
-  --bad-soft: #fceae6;
-  --bad-line: #efb4a8;
+  --warn: #8a4b06;
+  --warn-solid: #c26a0e;
+  --warn-soft: #fdf2e1;
+  --warn-line: #ecc68f;
 
-  --info: #22559c;
-  --info-solid: #2b66b8;
-  --info-soft: #e5effb;
-  --info-line: #a9c6ec;
+  --bad: #b0261c;
+  --bad-solid: #c8322a;
+  --bad-solid-hover: #a82820;
+  --bad-soft: #fdebe9;
+  --bad-line: #f0b2ac;
 
-  --map-bg: #e7ece8;
-  --chart-grid: rgba(24, 37, 39, 0.08);
-  --chart-axis: #5c6d70;
-  --shadow-card: 0 2px 10px rgba(24, 37, 39, 0.045), 0 1px 2px rgba(24, 37, 39, 0.035);
-  --shadow-float: 0 14px 36px rgba(24, 37, 39, 0.09), 0 2px 6px rgba(24, 37, 39, 0.04);
+  --info: #0c6475;
+  --info-solid: #117a8d;
+  --info-soft: #e2f3f6;
+  --info-line: #a3d4dd;
+
+  --map-bg: #e6ecf2;
+  --chart-grid: rgba(15, 28, 46, 0.08);
+  --chart-axis: #56657b;
+  --shadow-card: 0 1px 2px rgba(15, 28, 46, 0.06), 0 1px 3px rgba(15, 28, 46, 0.04);
+  --shadow-float: 0 12px 32px rgba(15, 28, 46, 0.12), 0 2px 6px rgba(15, 28, 46, 0.05);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #0e1517;
-  --surface: #152023;
-  --surface-2: #1b282c;
-  --muted: #223237;
-  --line: #283a40;
-  --line-strong: #395058;
+  --canvas: #0a111c;
+  --surface: #111b2a;
+  --surface-2: #162336;
+  --muted: #1d2c42;
+  --line: #24364d;
+  --line-strong: #34496a;
 
-  --ink: #f2efe9;
-  --ink-2: #c9d2d0;
-  --ink-3: #8fa0a1;
+  --ink: #eef2f8;
+  --ink-2: #c3cedd;
+  --ink-3: #8f9db2;
 
-  --accent: #63d2d6;
-  --accent-solid: #0f8890;
-  --accent-solid-hover: #0c7279;
-  --accent-soft: #122d31;
-  --accent-line: #22565c;
+  --brand-deep: #071627;
+  --brand-deep-2: #0c2442;
+  --brand-gold: #f2b544;
 
-  --ok: #6ee0ac;
-  --ok-solid: #1f8a5e;
-  --ok-soft: #112d23;
-  --ok-line: #215742;
+  --accent: #8cbcf5;
+  --accent-solid: #2a74c9;
+  --accent-solid-hover: #2263ae;
+  --accent-soft: #12284a;
+  --accent-line: #24497a;
 
-  --warn: #f6c270;
-  --warn-solid: #c26a19;
-  --warn-soft: #2e2313;
-  --warn-line: #664a20;
+  --ok: #74d9a3;
+  --ok-solid: #1f8553;
+  --ok-soft: #0f2b1f;
+  --ok-line: #1f5a3c;
 
-  --bad: #f49b8c;
-  --bad-solid: #cc4430;
-  --bad-solid-hover: #ad3726;
-  --bad-soft: #311a18;
-  --bad-line: #73352c;
+  --warn: #f5c271;
+  --warn-solid: #c26a0e;
+  --warn-soft: #2d2212;
+  --warn-line: #66491f;
 
-  --info: #8ec1fb;
-  --info-solid: #2b66b8;
-  --info-soft: #16263d;
-  --info-line: #2d4c78;
+  --bad: #f59a90;
+  --bad-solid: #c8322a;
+  --bad-solid-hover: #ab2a23;
+  --bad-soft: #321816;
+  --bad-line: #74322b;
 
-  --map-bg: #111c20;
-  --chart-grid: rgba(242, 239, 233, 0.09);
-  --chart-axis: #98a9aa;
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.28);
-  --shadow-float: 0 18px 42px rgba(0, 0, 0, 0.45);
+  --info: #7fd3e2;
+  --info-solid: #117a8d;
+  --info-soft: #0f2a31;
+  --info-line: #1f5663;
+
+  --map-bg: #0e1828;
+  --chart-grid: rgba(238, 242, 248, 0.09);
+  --chart-axis: #95a3b8;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 18px 42px rgba(0, 0, 0, 0.5);
 }
 
 body {
   background-color: var(--canvas);
-  background-image:
-    radial-gradient(1000px 420px at 8% -4%, color-mix(in srgb, var(--accent-soft) 55%, transparent), transparent 65%),
-    radial-gradient(800px 360px at 96% 2%, color-mix(in srgb, var(--ok-soft) 45%, transparent), transparent 62%);
-  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
@@ -114,7 +126,8 @@ body {
 
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 /* Semantic utility classes */
@@ -163,7 +176,7 @@ body {
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 1.125rem;
+  border-radius: 0.875rem;
   box-shadow: var(--shadow-card);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -197,7 +210,7 @@ select:focus-visible,
 textarea:focus-visible,
 button:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-solid) 24%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-solid) 35%, transparent);
 }
 
 input[type="range"] {
@@ -300,33 +313,135 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   to { opacity: 0; transform: translateY(6px) scale(0.97); }
 }
 
-/* Giriş ekranı tam sayfa doğal arka plan katmanı */
+/* Giriş ekranı arka plan katmanı (kurumsal lacivert) */
 .auth-bg-scrim {
-  background: linear-gradient(135deg, rgba(11, 52, 54, 0.42) 0%, rgba(15, 42, 38, 0.30) 50%, rgba(10, 34, 36, 0.48) 100%);
+  background: linear-gradient(135deg, rgba(7, 26, 48, 0.8) 0%, rgba(10, 40, 72, 0.66) 50%, rgba(6, 22, 40, 0.84) 100%);
 }
 :root[data-theme="dark"] .auth-bg-scrim {
-  background: linear-gradient(135deg, rgba(8, 18, 20, 0.72) 0%, rgba(11, 24, 24, 0.62) 50%, rgba(7, 16, 18, 0.78) 100%);
+  background: linear-gradient(135deg, rgba(4, 12, 22, 0.88) 0%, rgba(6, 18, 32, 0.8) 50%, rgba(3, 10, 20, 0.9) 100%);
 }
 
 .auth-card-glass {
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--surface);
 }
 
-/* Organik ince dalga ayırıcı + çok hafif Manisa su dokusu */
-.hero-organic-bg {
+.auth-brand-panel {
+  background: linear-gradient(160deg, var(--brand-deep-2) 0%, var(--brand-deep) 100%);
+}
+
+/* Üst bilgi şeridi (kamu portalı) */
+.civic-topbar {
+  background: var(--brand-deep);
+  color: rgba(255, 255, 255, 0.84);
+}
+.civic-topbar a,
+.civic-topbar button { color: rgba(255, 255, 255, 0.92); }
+.civic-topbar button:hover { color: #fff; }
+
+.civic-brand-mark {
+  background: linear-gradient(150deg, var(--accent-solid) 0%, var(--brand-deep-2) 100%);
+  color: #fff;
+}
+
+/* Alt çizgili ana menü */
+.civic-nav-link {
   position: relative;
-  background:
-    linear-gradient(125deg, color-mix(in srgb, var(--surface) 92%, transparent) 0%, color-mix(in srgb, var(--surface) 84%, transparent) 62%, color-mix(in srgb, var(--accent-soft) 72%, transparent) 100%),
-    url('../../public/images/manisa-bg.jpg') center/cover no-repeat;
+  color: var(--ink-2);
+  border-bottom: 3px solid transparent;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.civic-nav-link:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.civic-nav-link[aria-current="page"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent-solid);
+  font-weight: 700;
 }
 
-:root[data-theme="dark"] .hero-organic-bg {
+/* Karşılama bandı */
+.civic-hero {
+  position: relative;
+  color: #fff;
   background:
-    linear-gradient(125deg, rgba(21, 32, 35, 0.92) 0%, rgba(21, 32, 35, 0.84) 60%, rgba(15, 45, 48, 0.80) 100%),
+    linear-gradient(120deg, rgba(10, 36, 64, 0.97) 0%, rgba(13, 52, 96, 0.93) 55%, rgba(13, 91, 171, 0.86) 100%),
     url('../../public/images/manisa-bg.jpg') center/cover no-repeat;
 }
+:root[data-theme="dark"] .civic-hero {
+  background:
+    linear-gradient(120deg, rgba(6, 18, 34, 0.97) 0%, rgba(9, 30, 56, 0.95) 55%, rgba(14, 56, 104, 0.9) 100%),
+    url('../../public/images/manisa-bg.jpg') center/cover no-repeat;
+}
+.civic-hero-eyebrow {
+  color: var(--brand-gold);
+  letter-spacing: 0.08em;
+}
+
+.civic-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-align: left;
+  padding: 0.9rem 1rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.civic-tile:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+.civic-tile:focus-visible {
+  outline: 3px solid var(--brand-gold);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.civic-tile-primary {
+  background: #fff;
+  border-color: #fff;
+  color: #0a2440;
+}
+.civic-tile-primary:hover {
+  background: #eef3fa;
+  border-color: #eef3fa;
+}
+.civic-tile-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.6rem;
+  background: rgba(255, 255, 255, 0.14);
+}
+.civic-tile-primary .civic-tile-icon {
+  background: var(--bad-solid);
+  color: #fff;
+}
+
+/* Süreç adımları (vatandaş → belediye) */
+.civic-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 9999px;
+  background: var(--accent-solid);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.civic-footer {
+  background: var(--brand-deep);
+  color: rgba(255, 255, 255, 0.78);
+}
+.civic-footer h4 { color: #fff; }
+.civic-footer button:hover { color: #fff; text-decoration: underline; }
 
 /* Leaflet Harita */
 .leaflet-container {

@@ -589,7 +589,7 @@
         data: {
           labels: chartData.map((d) => d.month),
           datasets: [
-            { label: 'Depolanan', data: chartData.map((d) => d.depolanan), backgroundColor: '#0d7a81', hoverBackgroundColor: '#0a686e', borderRadius: 4, stack: 'a' },
+            { label: 'Depolanan', data: chartData.map((d) => d.depolanan), backgroundColor: '#0d5bab', hoverBackgroundColor: '#0a4a8d', borderRadius: 4, stack: 'a' },
             { label: 'Taşan', data: chartData.map((d) => d.tasan), backgroundColor: '#c26a19', hoverBackgroundColor: '#9a5111', borderRadius: 4, stack: 'a' },
           ],
         },

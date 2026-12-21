@@ -437,7 +437,7 @@
             labels: items.map((i) => i.label),
             datasets: [{
               data: items.map((i) => i.amountTL),
-              backgroundColor: ['#0d7a81', '#2b66b8', '#21835a', '#c26a19', '#7c5cbf', '#7a8a8d'],
+              backgroundColor: ['#0d5bab', '#117a8d', '#1d7a4c', '#c26a0e', '#7c5cbf', '#7a8a8d'],
               borderWidth: 0,
             }],
           },
@@ -448,7 +448,7 @@
             plugins: {
               legend: {
                 position: 'bottom',
-                labels: { color: opts.legendColor, usePointStyle: true, boxWidth: 8, padding: 12, font: { family: '"Plus Jakarta Sans", sans-serif', size: 11 } },
+                labels: { color: opts.legendColor, usePointStyle: true, boxWidth: 8, padding: 12, font: { family: '"Public Sans", sans-serif', size: 11 } },
               },
             },
           },
@@ -459,7 +459,7 @@
       if (barEl) {
         const labels = ['Üretilen m³', 'Faturalanan m³', 'Başabaş Taban'];
         const values = [c.unitCostProducedTL, c.unitCostBilledTL, c.breakEvenTariffTL];
-        const colors = ['#0d7a81', '#cc4430', '#21835a'];
+        const colors = ['#0d5bab', '#c8322a', '#1d7a4c'];
         if (c.revenueComparison) {
           labels.push('Net Satış');
           values.push(c.revenueComparison.netUnitRevenueTL);

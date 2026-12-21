@@ -341,140 +341,218 @@
     const firstName = fullName.split(/\s+/)[0] || 'Merhaba';
     const initials = fullName.split(/\s+/).map((w) => w[0] || '').join('').slice(0, 2).toUpperCase() || 'SG';
 
+    const roleLabel = isMuni ? 'Belediye Personeli' : 'Vatandaş';
+    const topReports = (appState.leakReports || []).filter((r) => !r.parentReportId);
+    const openReports = topReports.filter((r) => r.status !== 'resolved');
+    const reviewingReports = topReports.filter((r) => r.status === 'reviewing');
+    const newReports = openReports.filter((r) => r.status !== 'reviewing');
+    const myOpenReports = (appState.myDbReports || []).filter((r) => (r.stage || 1) < 4).length;
+    const citizenTabs = tabs.filter((t) => t.id !== 'cost' && t.id !== 'admin');
+    const muniTabs = tabs.filter((t) => t.id === 'cost' || t.id === 'admin');
+    const navBtn = (t) => `
+      <button type="button" data-nav-tab="${t.id}" ${appState.activeTab === t.id ? 'aria-current="page"' : ''}
+        class="civic-nav-link flex items-center gap-2 px-3.5 h-12 text-sm font-semibold whitespace-nowrap cursor-pointer">
+        <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+        <span>${t.label}</span>
+      </button>`;
+
+    const heroTiles = isMuni ? `
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <button type="button" data-nav-tab="admin" class="civic-tile civic-tile-primary cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="inbox" class="w-5 h-5"></i></span>
+          <span class="text-2xl font-extrabold leading-none">${newReports.length}</span>
+          <span class="text-[13px] font-semibold">Yeni ihbar · doğrulama bekliyor</span>
+        </button>
+        <button type="button" data-nav-tab="admin" class="civic-tile cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="hard-hat" class="w-5 h-5"></i></span>
+          <span class="text-2xl font-extrabold leading-none">${reviewingReports.length}</span>
+          <span class="text-[13px] font-semibold text-white/90">Sahada müdahale sürüyor</span>
+        </button>
+        <button type="button" id="hero-outages" class="civic-tile cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="alert-triangle" class="w-5 h-5"></i></span>
+          <span class="text-2xl font-extrabold leading-none">${activeOutages.length}</span>
+          <span class="text-[13px] font-semibold text-white/90">Aktif / planlı kesinti</span>
+        </button>
+        <button type="button" data-nav-tab="cost" class="civic-tile cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="gauge" class="w-5 h-5"></i></span>
+          <span class="text-2xl font-extrabold leading-none">%${lossPct}</span>
+          <span class="text-[13px] font-semibold text-white/90">Şebeke kayıp oranı</span>
+        </button>
+      </div>
+    ` : `
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <button type="button" id="hero-report" class="civic-tile civic-tile-primary cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="megaphone" class="w-5 h-5"></i></span>
+          <span class="text-[15px] font-bold leading-tight">Arıza / Kaçak Bildir</span>
+          <span class="text-xs" style="color:#4a5a70">Konum ve fotoğrafla 1 dakikada</span>
+        </button>
+        <button type="button" id="hero-outages" class="civic-tile cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="alert-triangle" class="w-5 h-5"></i></span>
+          <span class="text-[15px] font-bold leading-tight">Su Kesintileri</span>
+          <span class="text-xs text-white/80">${activeOutages.length ? `${activeOutages.length} aktif / planlı duyuru` : 'Şu an duyuru yok'}</span>
+        </button>
+        <button type="button" data-nav-tab="myreports" class="civic-tile cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="clipboard-check" class="w-5 h-5"></i></span>
+          <span class="text-[15px] font-bold leading-tight">Başvurumu Takip Et</span>
+          <span class="text-xs text-white/80">${myOpenReports ? `${myOpenReports} başvurunuz işlemde` : 'Bildirimlerinizin durumu'}</span>
+        </button>
+        <button type="button" data-nav-tab="aquaguard" class="civic-tile cursor-pointer">
+          <span class="civic-tile-icon"><i data-lucide="home" class="w-5 h-5"></i></span>
+          <span class="text-[15px] font-bold leading-tight">Evimin Tüketimi</span>
+          <span class="text-xs text-white/80">Gizli sızıntıyı fatura gelmeden gör</span>
+        </button>
+      </div>
+    `;
+
     root.innerHTML = `
       <div class="min-h-screen bg-canvas text-ink flex flex-col relative overflow-x-clip">
-        <header class="sticky top-0 z-50 bg-surface-95 backdrop-blur-xl border-b border-line">
-          <div class="max-w-7xl mx-auto px-4 sm:px-6">
-            <div class="flex items-center justify-between h-16 sm:h-[70px] gap-3">
-              <button type="button" id="hdr-home" class="flex items-center gap-3 text-left shrink-0 cursor-pointer group">
-                <span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-solid text-white shadow-soft transition-transform group-hover:scale-105">
+        <a href="#module-container" class="sr-only focus:not-sr-only focus:absolute focus:z-[200] focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-surface focus:text-ink focus:shadow-float">İçeriğe geç</a>
+
+        <!-- Üst bilgi şeridi -->
+        <div class="civic-topbar text-xs">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2 min-w-0">
+              <i data-lucide="landmark" class="w-3.5 h-3.5 shrink-0 text-[color:var(--brand-gold)]"></i>
+              <span class="truncate"><span class="font-semibold text-white">Manisa Ortak Su Hizmetleri Platformu</span><span class="hidden md:inline"> · Vatandaş ve belediye ekipleri için tek kanal</span></span>
+            </div>
+            <div class="flex items-center gap-4 shrink-0">
+              <span class="hidden sm:inline-flex items-center gap-1.5"><i data-lucide="phone" class="w-3.5 h-3.5"></i>Su Arıza Hattı <strong class="text-white">185</strong></span>
+              <button type="button" id="hdr-theme" class="inline-flex items-center gap-1.5 cursor-pointer" title="Görünüm temasını değiştir">
+                <i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">${theme === 'dark' ? 'Açık görünüm' : 'Koyu görünüm'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <header class="sticky top-0 z-50 bg-surface border-b border-line shadow-soft">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16 gap-3">
+              <button type="button" id="hdr-home" class="flex items-center gap-3 text-left shrink-0 cursor-pointer">
+                <span class="civic-brand-mark flex h-10 w-10 items-center justify-center rounded-xl">
                   <i data-lucide="droplets" class="w-5 h-5"></i>
                 </span>
                 <span>
-                  <span class="block font-display text-lg sm:text-xl font-semibold leading-tight text-ink">SuyumGüvende</span>
-                  <span class="hidden sm:block text-[11px] text-ink-3">Manisa'nın ortak su rehberi</span>
+                  <span class="block font-display text-lg sm:text-xl font-extrabold leading-tight text-ink">SuyumGüvende</span>
+                  <span class="hidden sm:block text-xs text-ink-3">Manisa Akıllı Su Hizmetleri</span>
                 </span>
               </button>
 
-              <nav class="hidden lg:flex items-center gap-1 p-1.5 rounded-full border border-line bg-surface-2">
-                ${tabs.map((t) => `
-                  <button type="button" data-nav-tab="${t.id}"
-                    class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${
-                      appState.activeTab === t.id
-                        ? 'bg-accent-solid text-white shadow-soft'
-                        : 'text-ink-2 hover:text-ink hover:bg-surface'
-                    }">
-                    <i data-lucide="${t.icon}" class="w-3.5 h-3.5"></i>
-                    <span>${t.label}</span>
-                  </button>
-                `).join('')}
-              </nav>
-
-              <div class="flex items-center gap-2">
-                <button type="button" id="hdr-theme" class="p-2.5 rounded-full border border-line bg-surface text-ink-2 hover:bg-surface-2 transition-colors cursor-pointer" title="Görünüm temasını değiştir">
-                  <i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}" class="w-4 h-4"></i>
-                </button>
-                <button type="button" id="hdr-report" class="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold bg-bad-solid bg-bad-solid-hover text-white shadow-soft transition-all cursor-pointer">
+              <div class="flex items-center gap-2 sm:gap-3">
+                <button type="button" id="hdr-report" class="flex items-center gap-2 px-3.5 sm:px-4 h-10 rounded-lg text-sm font-bold bg-bad-solid bg-bad-solid-hover text-white shadow-soft transition-colors cursor-pointer">
                   <i data-lucide="megaphone" class="w-4 h-4"></i>
-                  <span class="hidden sm:inline">Kaçak Bildir</span>
+                  <span class="hidden sm:inline">Arıza / Kaçak Bildir</span>
+                  <span class="sm:hidden">Bildir</span>
                 </button>
-                <div class="flex items-center gap-1.5 pl-2 border-l border-line">
-                  <span class="hidden xl:inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-surface-2 border border-line text-xs font-medium text-ink-2">
-                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-accent text-[11px] font-bold">${esc(initials)}</span>
-                    <span>${esc(fullName)}</span>
+                <div class="flex items-center gap-2 pl-2 sm:pl-3 border-l border-line">
+                  <span class="hidden md:flex items-center gap-2.5">
+                    <span class="flex h-9 w-9 items-center justify-center rounded-full ${isMuni ? 'bg-accent-solid text-white' : 'bg-accent-soft text-accent'} text-xs font-bold">${esc(initials)}</span>
+                    <span class="leading-tight">
+                      <span class="block text-sm font-semibold text-ink max-w-[11rem] truncate">${esc(fullName)}</span>
+                      <span class="flex items-center gap-1 text-[11px] font-semibold ${isMuni ? 'text-accent' : 'text-ok'}">
+                        <i data-lucide="${isMuni ? 'badge-check' : 'user'}" class="w-3 h-3"></i>${roleLabel}
+                      </span>
+                    </span>
                   </span>
-                  <button type="button" id="hdr-logout" class="p-2.5 rounded-full border border-line bg-surface text-ink-2 hover:bg-surface-2 transition-colors cursor-pointer" title="Çıkış Yap">
+                  <button type="button" id="hdr-logout" class="flex items-center gap-1.5 h-10 px-3 rounded-lg border border-line bg-surface text-ink-2 hover:bg-surface-2 text-sm font-semibold transition-colors cursor-pointer" title="Çıkış Yap">
                     <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span class="hidden lg:inline">Çıkış</span>
                   </button>
                 </div>
               </div>
-            </div>
-
-            <div class="flex lg:hidden items-center gap-1.5 pb-2.5 overflow-x-auto no-scrollbar">
-              ${tabs.map((t) => `
-                <button type="button" data-nav-tab="${t.id}"
-                  class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                    appState.activeTab === t.id
-                      ? 'bg-accent-solid text-white shadow-soft'
-                      : 'text-ink-2 bg-surface-2 border border-line'
-                  }">
-                  <i data-lucide="${t.icon}" class="w-3.5 h-3.5"></i>
-                  <span>${t.label}</span>
-                </button>
-              `).join('')}
             </div>
           </div>
+
+          <nav aria-label="Ana menü" class="border-t border-line">
+            <div class="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 flex items-stretch overflow-x-auto no-scrollbar">
+              ${citizenTabs.map(navBtn).join('')}
+              ${muniTabs.length ? `
+                <span class="flex items-center pl-3 pr-1 ml-1 border-l border-line text-[11px] font-bold uppercase tracking-wider text-ink-3 whitespace-nowrap">Belediye</span>
+                ${muniTabs.map(navBtn).join('')}
+              ` : ''}
+            </div>
+          </nav>
         </header>
 
-        <!-- Kompakt & Sıcak Manisa Su Özeti -->
-        <section class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-          <div class="hero-organic-bg rounded-3xl border border-line shadow-soft p-5 sm:p-6 space-y-4">
-            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div class="space-y-1 max-w-xl">
-                <div class="inline-flex items-center gap-2 text-xs font-semibold text-accent">
-                  <span class="h-2 w-2 rounded-full bg-ok-solid"></span>
-                  <span>Manisa Günlük Su Özeti</span>
+        <!-- Karşılama bandı -->
+        <section class="civic-hero">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-8">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+              <div class="lg:col-span-8 space-y-5">
+                <div class="space-y-1.5">
+                  <p class="civic-hero-eyebrow text-[11px] font-bold uppercase">${isMuni ? 'Belediye Operasyon Özeti' : 'Vatandaş Hizmetleri'}</p>
+                  <h1 class="font-display text-2xl sm:text-[28px] font-extrabold leading-tight text-white">
+                    ${isMuni ? `Hoş geldiniz, ${esc(fullName)}` : `Merhaba ${esc(firstName)}, size nasıl yardımcı olabiliriz?`}
+                  </h1>
+                  <p class="text-sm text-white/80 max-w-2xl">
+                    ${isMuni
+                      ? 'Vatandaş bildirimleri, saha müdahaleleri ve şebeke durumu tek ekranda. Kartlara tıklayarak ilgili işleme geçebilirsiniz.'
+                      : "Manisa'daki su hizmetlerine tek noktadan ulaşın: arıza bildirin, kesintileri takip edin, başvurunuzun hangi aşamada olduğunu görün."}
+                  </p>
                 </div>
-                <h1 class="font-display text-xl sm:text-2xl font-semibold text-ink leading-snug">
-                  Merhaba ${esc(firstName)}, bugün şehrimizin suyuna birlikte göz kulak olalım.
-                </h1>
+                ${heroTiles}
               </div>
 
-              <div class="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
-                <div class="rounded-2xl border border-line bg-surface px-3.5 py-2.5 shadow-soft">
-                  <p class="text-[11px] font-medium text-ink-3">Verilen Su</p>
-                  <p class="text-sm sm:text-base font-bold text-ink mt-0.5">${formatLitresShort(b.waterSuppliedLitres)}</p>
+              <aside class="lg:col-span-4 rounded-xl bg-surface text-ink border border-line shadow-float p-5 space-y-3.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-ink-3">Manisa Su Dengesi</p>
+                    <p class="text-sm font-semibold text-ink">Verilen suyun nereye gittiği</p>
+                  </div>
+                  <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><i data-lucide="activity" class="w-4 h-4"></i></span>
                 </div>
-                <div class="rounded-2xl border border-ok-line bg-ok-soft px-3.5 py-2.5">
-                  <p class="text-[11px] font-medium text-ok">Ulaşan (%${measPct})</p>
-                  <p class="text-sm sm:text-base font-bold text-ok mt-0.5">${formatLitresShort(b.waterMeasuredLitres)}</p>
+                <div class="flex h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label="Suyun yüzde ${measPct}'i aboneye ulaşıyor, yüzde ${lossPct}'i kayboluyor">
+                  <div class="h-full bg-accent-solid" style="width:${100 - b.lossPercentage}%"></div>
+                  <div class="h-full bg-bad-solid" style="width:${b.lossPercentage}%"></div>
                 </div>
-                <div class="rounded-2xl border border-bad-line bg-bad-soft px-3.5 py-2.5">
-                  <p class="text-[11px] font-medium text-bad">Kayıp (%${lossPct})</p>
-                  <p class="text-sm sm:text-base font-bold text-bad mt-0.5">${formatLitresShort(b.waterLostLitres)}</p>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div class="flex-1 flex h-2.5 overflow-hidden rounded-full bg-surface-2 border border-line">
-                <div class="h-full bg-accent-solid transition-all" style="width:${100 - b.lossPercentage}%"></div>
-                <div class="h-full bg-bad-solid transition-all" style="width:${b.lossPercentage}%"></div>
-              </div>
-              <button type="button" id="hdr-toggle-details"
-                class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full border border-line bg-surface hover:bg-surface-2 text-xs font-semibold text-ink-2 shrink-0 cursor-pointer transition-colors">
-                <i data-lucide="${appState.showSummaryDetails ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5 text-accent"></i>
-                <span>${appState.showSummaryDetails ? 'Detayları Gizle' : 'Enerji & Canlı Hat Durumu'}</span>
-              </button>
+                <dl class="divide-y divide-[color:var(--line)] rounded-lg border border-line text-sm">
+                  <div class="flex items-center justify-between gap-3 px-3 py-2">
+                    <dt class="flex items-center gap-2 whitespace-nowrap text-ink-2"><span class="h-2.5 w-2.5 rounded-sm bg-muted border border-line-strong"></span>Verilen</dt>
+                    <dd class="font-bold text-ink whitespace-nowrap">${formatLitresShort(b.waterSuppliedLitres)}</dd>
+                  </div>
+                  <div class="flex items-center justify-between gap-3 px-3 py-2">
+                    <dt class="flex items-center gap-2 whitespace-nowrap text-ink-2"><span class="h-2.5 w-2.5 rounded-sm bg-accent-solid"></span>Ulaşan <span class="text-xs text-ink-3">%${measPct}</span></dt>
+                    <dd class="font-bold text-accent whitespace-nowrap">${formatLitresShort(b.waterMeasuredLitres)}</dd>
+                  </div>
+                  <div class="flex items-center justify-between gap-3 px-3 py-2 bg-bad-soft rounded-b-lg">
+                    <dt class="flex items-center gap-2 whitespace-nowrap text-bad font-semibold"><span class="h-2.5 w-2.5 rounded-sm bg-bad-solid"></span>Kayıp <span class="text-xs">%${lossPct}</span></dt>
+                    <dd class="font-bold text-bad whitespace-nowrap">${formatLitresShort(b.waterLostLitres)}</dd>
+                  </div>
+                </dl>
+                <button type="button" id="hdr-toggle-details" aria-expanded="${appState.showSummaryDetails}"
+                  class="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-line bg-surface hover:bg-surface-2 text-xs font-semibold text-ink-2 cursor-pointer transition-colors">
+                  <i data-lucide="${appState.showSummaryDetails ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5 text-accent"></i>
+                  <span>${appState.showSummaryDetails ? 'Detayları gizle' : 'Enerji, karbon ve canlı hat durumu'}</span>
+                </button>
+              </aside>
             </div>
 
             ${appState.showSummaryDetails ? `
-              <div class="pt-3 border-t border-line space-y-3 animate-fade-in">
+              <div class="mt-5 rounded-xl bg-surface text-ink border border-line shadow-float p-4 space-y-3 animate-fade-in">
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div class="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3.5">
-                    <div class="shrink-0 flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent"><i data-lucide="zap" class="w-4 h-4"></i></div>
+                  <div class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 p-3.5">
+                    <div class="shrink-0 flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><i data-lucide="zap" class="w-4 h-4"></i></div>
                     <div>
-                      <p class="text-[11px] text-ink-3">Kurtarılan Aylık Enerji</p>
+                      <p class="text-[11px] text-ink-3">Kurtarılan aylık enerji</p>
                       <p class="text-sm font-bold text-ink">${b.preventedMonthlyEnergyKwh.toLocaleString('tr-TR')} <span class="text-[11px] font-normal text-ink-3">kWh</span></p>
                     </div>
                   </div>
-                  <div class="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3.5">
-                    <div class="shrink-0 flex h-9 w-9 items-center justify-center rounded-xl bg-warn-soft text-warn"><i data-lucide="wallet" class="w-4 h-4"></i></div>
+                  <div class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 p-3.5">
+                    <div class="shrink-0 flex h-9 w-9 items-center justify-center rounded-lg bg-warn-soft text-warn"><i data-lucide="wallet" class="w-4 h-4"></i></div>
                     <div>
-                      <p class="text-[11px] text-ink-3">Aylık Bütçe Kazancı</p>
+                      <p class="text-[11px] text-ink-3">Aylık bütçe kazancı</p>
                       <p class="text-sm font-bold text-ink">${formatCurrencyShort(b.preventedMonthlyBudgetTL)} <span class="text-[11px] font-normal text-ink-3">/ ay</span></p>
                     </div>
                   </div>
-                  <div class="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3.5">
-                    <div class="shrink-0 flex h-9 w-9 items-center justify-center rounded-xl bg-ok-soft text-ok"><i data-lucide="leaf" class="w-4 h-4"></i></div>
+                  <div class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 p-3.5">
+                    <div class="shrink-0 flex h-9 w-9 items-center justify-center rounded-lg bg-ok-soft text-ok"><i data-lucide="leaf" class="w-4 h-4"></i></div>
                     <div>
-                      <p class="text-[11px] text-ink-3">Önlenen Karbon Salımı</p>
+                      <p class="text-[11px] text-ink-3">Önlenen karbon salımı</p>
                       <p class="text-sm font-bold text-ok">${b.preventedMonthlyCarbonKg.toLocaleString('tr-TR')} <span class="text-[11px] font-normal text-ink-3">kg CO₂e</span></p>
                     </div>
                   </div>
                 </div>
-
-                <div id="telemetry-bar" class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <div id="telemetry-bar" class="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div class="flex items-center gap-2 text-xs text-ink-3">
                     <span class="h-2 w-2 rounded-full bg-ok-solid animate-pulse shrink-0"></span>
                     <span id="telemetry-ticker-status">Güncel şebeke özeti</span>
@@ -487,22 +565,22 @@
         </section>
 
         ${activeOutages.length ? `
-          <section class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-3">
-            <div class="rounded-2xl border border-warn-line bg-warn-soft px-4 py-3 text-xs space-y-2">
+          <section id="outage-banner" class="scroll-mt-32 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div class="rounded-xl border border-warn-line border-l-4 border-l-warn-solid bg-warn-soft px-4 py-3 text-sm space-y-2.5" role="region" aria-label="Su kesintisi duyuruları">
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2 text-warn font-semibold">
+                <div class="flex items-center gap-2.5 text-warn font-bold min-w-0">
                   <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
-                  <span>${activeOutages.length} Aktif / Planlı Su Kesintisi Duyurusu</span>
-                  <span class="hidden md:inline text-ink-2 font-normal">— ${esc(activeOutages[0].Ilce)} / ${esc(activeOutages[0].Mahalle)}: ${esc(activeOutages[0].Baslik)} (${esc(activeOutages[0].TahminiBitis)})</span>
+                  <span>Duyuru: ${activeOutages.length} aktif / planlı su kesintisi</span>
+                  <span class="hidden md:inline text-ink-2 font-normal truncate">— ${esc(activeOutages[0].Ilce)} / ${esc(activeOutages[0].Mahalle)}: ${esc(activeOutages[0].Baslik)} (${esc(activeOutages[0].TahminiBitis)})</span>
                 </div>
-                <button type="button" id="hdr-toggle-outages" class="px-3 py-1 rounded-full bg-surface border border-line text-[11px] font-semibold text-ink cursor-pointer">
-                  ${appState.showOutagesList ? 'Gizle' : 'Tüm Kesintileri Gör'}
+                <button type="button" id="hdr-toggle-outages" aria-expanded="${appState.showOutagesList}" class="px-3 h-8 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:bg-surface-2 cursor-pointer">
+                  ${appState.showOutagesList ? 'Gizle' : 'Tüm kesintileri gör'}
                 </button>
               </div>
               ${appState.showOutagesList ? `
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1 text-xs">
                   ${activeOutages.map((o) => `
-                    <div class="rounded-xl bg-surface border border-line p-3 space-y-1">
+                    <div class="rounded-lg bg-surface border border-line p-3 space-y-1">
                       <div class="flex items-center justify-between gap-2">
                         <strong class="text-ink">${esc(o.Ilce)} · ${esc(o.Mahalle)}</strong>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${o.Durum === 'aktif' ? 'bg-bad-soft text-bad' : 'bg-info-soft text-info'}">${o.Durum === 'aktif' ? 'Aktif' : 'Planlı'}</span>
@@ -518,42 +596,104 @@
         ` : ''}
 
         <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div id="module-container"></div>
+          <div id="module-container" tabindex="-1"></div>
 
-          <!-- Sıcak Vatandaş Rehberi -->
-          <section class="mt-14 pt-10 border-t border-line">
-            <div class="mb-6 max-w-2xl">
-              <p class="text-xs font-semibold text-accent">SuyumGüvende Rehberi</p>
-              <h2 class="font-display mt-1 text-2xl font-semibold text-ink">Günlük hayatta nasıl işine yarar?</h2>
-              <p class="mt-1 text-sm text-ink-3">Mahallenden evine kadar suyu korumak için kullanabileceğin sade araçlar.</p>
+          <!-- Vatandaş ↔ Belediye ortak süreç -->
+          <section class="mt-14 pt-10 border-t border-line space-y-8" aria-labelledby="process-title">
+            <div class="max-w-2xl">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-accent">Birlikte çalışan şehir</p>
+              <h2 id="process-title" class="font-display mt-1 text-2xl font-extrabold text-ink">Bildiriminiz nasıl çözülüyor?</h2>
+              <p class="mt-1 text-sm text-ink-3">Vatandaşın bildirimi ile belediye ekibinin müdahalesi aynı ekranda buluşur; her adımı şeffaf şekilde takip edebilirsiniz.</p>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <button type="button" data-nav-tab="watermap" class="card card-interactive text-left p-5 cursor-pointer group">
-                <div class="mb-3.5 flex h-10 w-10 items-center justify-center rounded-2xl bg-bad-soft text-bad"><i data-lucide="map-pin" class="w-5 h-5"></i></div>
-                <h3 class="text-base font-semibold text-ink group-hover:text-accent transition-colors">Mahalleni Haritada Gör</h3>
-                <p class="mt-1.5 text-xs text-ink-3 leading-relaxed">Sokakta gördüğün su kaçağını fotoğrafla işaretle, çeşme ve depo noktalarını takip et.</p>
-              </button>
-              <button type="button" data-nav-tab="aquaguard" class="card card-interactive text-left p-5 cursor-pointer group">
-                <div class="mb-3.5 flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-accent"><i data-lucide="home" class="w-5 h-5"></i></div>
-                <h3 class="text-base font-semibold text-ink group-hover:text-accent transition-colors">Evindeki Sızıntıyı Fark Et</h3>
-                <p class="mt-1.5 text-xs text-ink-3 leading-relaxed">Gece damlayan rezervuar veya tesisat kaçağını ay sonu yüksek fatura gelmeden yakala.</p>
-              </button>
-              <button type="button" data-nav-tab="rainsave" class="card card-interactive text-left p-5 cursor-pointer group">
-                <div class="mb-3.5 flex h-10 w-10 items-center justify-center rounded-2xl bg-ok-soft text-ok"><i data-lucide="cloud-rain" class="w-5 h-5"></i></div>
-                <h3 class="text-base font-semibold text-ink group-hover:text-accent transition-colors">Yağmur Suyunu Biriktir</h3>
-                <p class="mt-1.5 text-xs text-ink-3 leading-relaxed">Çatı alanına göre bahçe sulama ve temizlikte ne kadar su ve bütçe kazanacağını hesapla.</p>
-              </button>
-              <button type="button" data-nav-tab="aquacity" class="card card-interactive text-left p-5 cursor-pointer group">
-                <div class="mb-3.5 flex h-10 w-10 items-center justify-center rounded-2xl bg-warn-soft text-warn"><i data-lucide="compass" class="w-5 h-5"></i></div>
-                <h3 class="text-base font-semibold text-ink group-hover:text-accent transition-colors">17 İlçeyi Karşılaştır</h3>
-                <p class="mt-1.5 text-xs text-ink-3 leading-relaxed">Manisa ilçelerindeki su dengesini incele, tasarruf adımlarının şehre etkisini gör.</p>
-              </button>
+            <ol class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <li class="card p-5 space-y-2">
+                <div class="flex items-center justify-between"><span class="civic-step-num">1</span><span class="text-[11px] font-semibold text-ok">Vatandaş</span></div>
+                <h3 class="text-[15px] font-bold text-ink">Bildirim yapılır</h3>
+                <p class="text-xs text-ink-3 leading-relaxed">Sokaktaki kaçak veya arıza konum ve fotoğrafla haritadan iletilir.</p>
+              </li>
+              <li class="card p-5 space-y-2">
+                <div class="flex items-center justify-between"><span class="civic-step-num">2</span><span class="text-[11px] font-semibold text-accent">Belediye</span></div>
+                <h3 class="text-[15px] font-bold text-ink">Doğrulanır ve ekip atanır</h3>
+                <p class="text-xs text-ink-3 leading-relaxed">Bildirim incelenir, öncelik belirlenir ve en yakın saha ekibi yönlendirilir.</p>
+              </li>
+              <li class="card p-5 space-y-2">
+                <div class="flex items-center justify-between"><span class="civic-step-num">3</span><span class="text-[11px] font-semibold text-accent">Saha ekibi</span></div>
+                <h3 class="text-[15px] font-bold text-ink">Onarım yapılır</h3>
+                <p class="text-xs text-ink-3 leading-relaxed">Hat izole edilir, onarılır; gerekirse kesinti duyurusu yayınlanır.</p>
+              </li>
+              <li class="card p-5 space-y-2">
+                <div class="flex items-center justify-between"><span class="civic-step-num">4</span><span class="text-[11px] font-semibold text-ok">Herkes</span></div>
+                <h3 class="text-[15px] font-bold text-ink">Sonuç paylaşılır</h3>
+                <p class="text-xs text-ink-3 leading-relaxed">Çözüm fotoğrafı ve notu eklenir; başvuru sahibi durumu "İhbarlarım"da görür.</p>
+              </li>
+            </ol>
+
+            <div>
+              <h2 class="text-lg font-bold text-ink mb-3">Hizmetler</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <button type="button" data-nav-tab="watermap" class="card card-interactive text-left p-5 cursor-pointer group flex gap-3.5">
+                  <span class="shrink-0 flex h-10 w-10 items-center justify-center rounded-lg bg-bad-soft text-bad"><i data-lucide="map-pin" class="w-5 h-5"></i></span>
+                  <span>
+                    <span class="block text-[15px] font-bold text-ink group-hover:text-accent transition-colors">Su Altyapısı Haritası</span>
+                    <span class="mt-1 block text-xs text-ink-3 leading-relaxed">Kaçak, arıza, depo ve çeşme noktalarını mahalle bazında görün.</span>
+                  </span>
+                </button>
+                <button type="button" data-nav-tab="aquaguard" class="card card-interactive text-left p-5 cursor-pointer group flex gap-3.5">
+                  <span class="shrink-0 flex h-10 w-10 items-center justify-center rounded-lg bg-accent-soft text-accent"><i data-lucide="home" class="w-5 h-5"></i></span>
+                  <span>
+                    <span class="block text-[15px] font-bold text-ink group-hover:text-accent transition-colors">Ev ve Sayaç Takibi</span>
+                    <span class="mt-1 block text-xs text-ink-3 leading-relaxed">Gece tüketiminden gizli tesisat kaçağını erkenden yakalayın.</span>
+                  </span>
+                </button>
+                <button type="button" data-nav-tab="rainsave" class="card card-interactive text-left p-5 cursor-pointer group flex gap-3.5">
+                  <span class="shrink-0 flex h-10 w-10 items-center justify-center rounded-lg bg-ok-soft text-ok"><i data-lucide="cloud-rain" class="w-5 h-5"></i></span>
+                  <span>
+                    <span class="block text-[15px] font-bold text-ink group-hover:text-accent transition-colors">Yağmur Suyu Hasadı</span>
+                    <span class="mt-1 block text-xs text-ink-3 leading-relaxed">Çatınıza göre biriktirebileceğiniz suyu ve tasarrufu hesaplayın.</span>
+                  </span>
+                </button>
+                <button type="button" data-nav-tab="aquacity" class="card card-interactive text-left p-5 cursor-pointer group flex gap-3.5">
+                  <span class="shrink-0 flex h-10 w-10 items-center justify-center rounded-lg bg-warn-soft text-warn"><i data-lucide="compass" class="w-5 h-5"></i></span>
+                  <span>
+                    <span class="block text-[15px] font-bold text-ink group-hover:text-accent transition-colors">17 İlçe Karşılaştırması</span>
+                    <span class="mt-1 block text-xs text-ink-3 leading-relaxed">İlçelerin su dengesini ve tasarruf senaryolarını inceleyin.</span>
+                  </span>
+                </button>
+              </div>
             </div>
           </section>
         </main>
 
-        <footer class="border-t border-line bg-surface px-4 sm:px-6 py-6 text-xs text-ink-3 text-center">
-          <span class="font-display font-semibold text-ink">SuyumGüvende</span> · Manisa'nın suyunu birlikte korumak için tasarlandı.
+        <footer class="civic-footer mt-6">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-sm">
+            <div class="space-y-3">
+              <div class="flex items-center gap-2.5">
+                <span class="civic-brand-mark flex h-9 w-9 items-center justify-center rounded-lg"><i data-lucide="droplets" class="w-4 h-4"></i></span>
+                <span class="font-display text-lg font-extrabold text-white">SuyumGüvende</span>
+              </div>
+              <p class="text-xs leading-relaxed max-w-xs">Manisa'da vatandaşlar ile belediye su ekiplerini aynı bildirim ve bilgilendirme kanalında buluşturan ortak su hizmetleri platformu.</p>
+            </div>
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider mb-3">Hizmetler</h4>
+              <ul class="space-y-2 text-xs">
+                ${citizenTabs.map((t) => `<li><button type="button" data-nav-tab="${t.id}" class="cursor-pointer">${t.label.replace(/ \(\d+\)$/, '')}</button></li>`).join('')}
+              </ul>
+            </div>
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider mb-3">Acil ve İletişim</h4>
+              <ul class="space-y-2.5 text-xs">
+                <li class="flex items-center gap-2"><i data-lucide="phone" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><span><strong class="text-white">185</strong> · Su arıza hattı (7/24)</span></li>
+                <li class="flex items-center gap-2"><i data-lucide="siren" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><span><strong class="text-white">112</strong> · Can ve mal güvenliğini tehdit eden durumlar</span></li>
+                <li class="flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><span>Kişisel verileriniz yalnızca bildirimin çözümü için kullanılır.</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="border-t border-white/10">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-[11px] text-white/60 flex flex-wrap justify-between gap-2">
+              <span>© ${new Date().getFullYear()} SuyumGüvende · Manisa'nın suyunu birlikte koruyoruz.</span>
+              <span>17 ilçe · ${(appState.neighborhoods || []).length || 98} mahalle</span>
+            </div>
+          </div>
         </footer>
       </div>
 
@@ -586,6 +726,16 @@
       bootstrap();
     });
     document.getElementById('hdr-report')?.addEventListener('click', () => openReportModal());
+    document.getElementById('hero-report')?.addEventListener('click', () => openReportModal());
+    document.getElementById('hero-outages')?.addEventListener('click', () => {
+      if (!activeOutages.length) {
+        setTab('watermap');
+        return;
+      }
+      appState.showOutagesList = true;
+      renderShell();
+      document.getElementById('outage-banner')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 
     root.querySelectorAll('[data-nav-tab]').forEach((btn) => {
       btn.addEventListener('click', () => setTab(btn.getAttribute('data-nav-tab')));
@@ -684,8 +834,39 @@
     let submitting = false;
     let modalErr = '';
     let gpsMsg = '';
+    let gpsAccuracy = null;   // metre; yalnızca GPS ile alınan konumda dolu
+    let gpsWatchId = null;
+    let gpsTimer = null;
+    let selectedNeigh = null;
     let miniMap = null;
     let miniPin = null;
+    let miniAccCircle = null;
+    // İki nokta arası yaklaşık mesafe (km)
+    const distKm = (aLat, aLng, bLat, bLng) => {
+      const dLat = (bLat - aLat) * 111.32;
+      const dLng = (bLng - aLng) * 111.32 * Math.cos(((aLat + bLat) / 2) * Math.PI / 180);
+      return Math.hypot(dLat, dLng);
+    };
+    const nearestNeighborhood = (lat, lng) => {
+      let best = null;
+      let bestDist = Infinity;
+      appState.neighborhoods.forEach((n) => {
+        const d = distKm(lat, lng, n.coordinates[0], n.coordinates[1]);
+        if (d < bestDist) { bestDist = d; best = n; }
+      });
+      return best ? { ...best, km: bestDist } : null;
+    };
+    // Kayıtlı Manisa mahallelerinden hiçbirine 15 km'den yakın değilse konum Manisa dışında sayılır
+    const MAX_KM_FROM_NEIGH = 15;
+    // Bu değerden kötü doğruluk GPS değil, IP/baz istasyonu tahminidir; iğneyi oraya taşımayız
+    const MAX_USABLE_ACC = 1500;
+    const stopGpsWatch = () => {
+      if (gpsWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatchId);
+      if (gpsTimer) clearTimeout(gpsTimer);
+      gpsWatchId = null;
+      gpsTimer = null;
+    };
+    const fmtAcc = (m) => (m >= 1000 ? `±${(m / 1000).toFixed(1)} km` : `±${Math.round(m)} m`);
     const QUICK_TAGS = ['Asfalt altı sızıntı', 'Patlak ana boru', 'Sayaç / vana arızası', 'Kanalizasyon taşması'];
 
     if (pinCoords && appState.neighborhoods.length) {
@@ -700,17 +881,26 @@
     }
 
     function destroyMiniMap() {
-      if (miniMap) { miniMap.remove(); miniMap = null; miniPin = null; }
+      if (miniMap) { miniMap.remove(); miniMap = null; miniPin = null; miniAccCircle = null; }
     }
 
     function initMiniMap(startLat, startLng) {
       destroyMiniMap();
       const mapEl = document.getElementById('rm-mini-map');
       if (!mapEl || !window.L) return;
-      miniMap = L.map(mapEl, { center: [startLat, startLng], zoom: 14, attributionControl: false });
+      miniMap = L.map(mapEl, { center: [startLat, startLng], zoom: gpsAccuracy ? 17 : 14, attributionControl: false });
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(miniMap);
       miniPin = L.marker([startLat, startLng], { draggable: true }).addTo(miniMap);
+      if (gpsAccuracy) {
+        miniAccCircle = L.circle([startLat, startLng], {
+          radius: gpsAccuracy, color: '#2dd4bf', weight: 1, fillOpacity: 0.12,
+        }).addTo(miniMap);
+        miniMap.fitBounds(miniAccCircle.getBounds(), { maxZoom: 18, padding: [10, 10] });
+      }
       const updateCoordBadge = (lat, lng) => {
+        // Elle düzeltme yapıldı: GPS doğruluk dairesi artık geçerli değil
+        if (miniAccCircle) { miniAccCircle.remove(); miniAccCircle = null; }
+        gpsAccuracy = null;
         pinCoords = [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
         const badge = document.getElementById('rm-pin-label');
         if (badge) badge.textContent = `Seçili konum: ${pinCoords[0].toFixed(5)}, ${pinCoords[1].toFixed(5)}`;
@@ -782,7 +972,7 @@
                 <div>
                   <label class="block text-xs font-medium text-ink-2 mb-1">2. Mahalle</label>
                   <select id="rm-neigh" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
-                    ${distNeighs.map((n) => `<option value="${esc(n.name)}" data-dist="${esc(n.district)}" data-lat="${n.coordinates[0]}" data-lng="${n.coordinates[1]}">${esc(n.name)}</option>`).join('')}
+                    ${distNeighs.map((n) => `<option value="${esc(n.name)}" data-dist="${esc(n.district)}" data-lat="${n.coordinates[0]}" data-lng="${n.coordinates[1]}" ${n.name === selectedNeigh ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
                   </select>
                 </div>
               </div>
@@ -811,7 +1001,7 @@
               <div class="flex items-center justify-between gap-2">
                 <input id="rm-street" type="text" placeholder="Sokak / Kapı No / Tarif" class="flex-1 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                 <button type="button" id="rm-gps" class="px-3 py-2 rounded-xl border border-accent-line bg-accent-soft text-accent text-xs font-semibold shrink-0 cursor-pointer">
-                  Konumumu Al
+                  ${gpsAccuracy ? `GPS Alındı ✓ (${fmtAcc(gpsAccuracy)})` : 'Konumumu Al'}
                 </button>
               </div>
               ${gpsMsg ? `<p class="text-[11px] text-warn">${esc(gpsMsg)}</p>` : ''}
@@ -862,20 +1052,25 @@
     }
 
     function bindModalEvents() {
-      const close = () => { destroyMiniMap(); modalRoot.innerHTML = ''; };
+      const close = () => { stopGpsWatch(); destroyMiniMap(); modalRoot.innerHTML = ''; };
       document.getElementById('rm-close')?.addEventListener('click', close);
       document.getElementById('rm-cancel')?.addEventListener('click', close);
 
       document.getElementById('rm-dist')?.addEventListener('change', (e) => {
         selectedDist = e.target.value;
+        selectedNeigh = null;
         pinCoords = null;
+        gpsAccuracy = null;
         drawModal();
       });
       document.getElementById('rm-neigh')?.addEventListener('change', (e) => {
         const opt = e.target.options[e.target.selectedIndex];
         const lat = Number(opt?.getAttribute('data-lat') || 38.6191);
         const lng = Number(opt?.getAttribute('data-lng') || 27.4289);
+        selectedNeigh = e.target.value;
         pinCoords = [lat, lng];
+        gpsAccuracy = null;
+        if (miniAccCircle) { miniAccCircle.remove(); miniAccCircle = null; }
         if (miniMap && miniPin) {
           miniPin.setLatLng([lat, lng]);
           miniMap.setView([lat, lng], 14);
@@ -898,29 +1093,69 @@
           drawModal();
           return;
         }
+        if (gpsWatchId !== null) return; // zaten ölçüm sürüyor
+        if (!window.isSecureContext) {
+          gpsMsg = 'Konum yalnızca HTTPS veya localhost üzerinden alınabilir; lütfen haritadan işaretleyin.';
+          drawModal();
+          return;
+        }
         const btn = document.getElementById('rm-gps');
-        if (btn) btn.textContent = 'Alınıyor…';
-        navigator.geolocation.getCurrentPosition(
+        if (btn) { btn.textContent = 'Konum aranıyor…'; btn.disabled = true; }
+
+        // Tek seferlik getCurrentPosition çoğu zaman ilk (kaba, önbellekteki veya IP tabanlı)
+        // sonucu döndürür. Bunun yerine birkaç saniye boyunca yüksek doğruluklu ölçümleri
+        // izleyip en iyisini (en küçük hata yarıçapı) seçiyoruz.
+        const TARGET_ACC = 25;     // metre — bu kadar iyiyse hemen bitir
+        const MAX_WAIT = 15000;    // ms
+        let best = null;
+
+        const finish = (err) => {
+          stopGpsWatch();
+          if (!best) {
+            gpsMsg = err && err.code === 1
+              ? 'Konum izni reddedildi. Tarayıcı adres çubuğundaki kilit simgesinden izin verebilir veya haritadan nokta seçebilirsiniz.'
+              : 'GPS konumu alınamadı. Lütfen haritadan elle işaretleyin.';
+            gpsAccuracy = null;
+            drawModal();
+            return;
+          }
+          const { latitude: lat, longitude: lng, accuracy } = best.coords;
+          const near = nearestNeighborhood(lat, lng);
+          const outside = !near || near.km > MAX_KM_FROM_NEIGH;
+          if (outside || accuracy > MAX_USABLE_ACC) {
+            gpsAccuracy = null;
+            gpsMsg = (outside
+              ? `Cihazınızın bildirdiği konum Manisa dışında görünüyor (${lat.toFixed(4)}, ${lng.toFixed(4)}, ${fmtAcc(accuracy)}). `
+              : `Konum çok düşük hassasiyetle alındı (${fmtAcc(accuracy)}). `)
+              + 'Bilgisayarlarda konum genellikle GPS ile değil internet (IP/Wi-Fi) üzerinden tahmin edilir. Lütfen ilçe/mahalleyi seçip haritadan doğru noktayı işaretleyin veya telefondan GPS açık şekilde deneyin.';
+            drawModal();
+            return;
+          }
+          pinCoords = [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
+          gpsAccuracy = accuracy;
+          if (near) { selectedDist = near.district; selectedNeigh = near.name; }
+          gpsMsg = accuracy > 150
+            ? `Konum düşük hassasiyetle alındı (${fmtAcc(accuracy)}). İğneyi sürükleyerek tam noktayı düzeltin; telefonda konum servisini (GPS) açmak doğruluğu artırır.`
+            : '';
+          drawModal();
+          const badge = document.getElementById('rm-pin-label');
+          if (badge) badge.textContent = `GPS: ${pinCoords[0].toFixed(5)}, ${pinCoords[1].toFixed(5)} (${fmtAcc(accuracy)})`;
+        };
+
+        gpsWatchId = navigator.geolocation.watchPosition(
           (pos) => {
-            pinCoords = [pos.coords.latitude, pos.coords.longitude];
-            gpsMsg = '';
-            if (btn) btn.textContent = 'GPS Alındı ✓';
-            if (miniMap && miniPin) {
-              miniPin.setLatLng(pinCoords);
-              miniMap.setView(pinCoords, 15);
-              const badge = document.getElementById('rm-pin-label');
-              if (badge) badge.textContent = `GPS: ${pinCoords[0].toFixed(5)}, ${pinCoords[1].toFixed(5)}`;
-            }
+            if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
+            const b = document.getElementById('rm-gps');
+            if (b) b.textContent = `Aranıyor… ${fmtAcc(best.coords.accuracy)}`;
+            if (best.coords.accuracy <= TARGET_ACC) finish();
           },
           (err) => {
-            gpsMsg = err.code === 1
-              ? 'Konum izni reddedildi. Lütfen haritadan tıklayarak nokta seçin.'
-              : 'GPS konumu alınamadı. Lütfen haritadan elle işaretleyin.';
-            if (btn) btn.textContent = 'Konumumu Al';
-            drawModal();
+            // İzin reddi kesin hatadır; zaman aşımı vb. durumlarda eldeki en iyi sonucu kullan
+            if (err.code === 1 || !best) finish(err);
           },
-          { timeout: 8000 }
+          { enableHighAccuracy: true, maximumAge: 0, timeout: MAX_WAIT }
         );
+        gpsTimer = setTimeout(() => finish(), MAX_WAIT);
       });
 
       const refreshPhotoPreviews = () => {

@@ -120,7 +120,7 @@
     const gridColor = isDark ? 'rgba(242, 239, 233, 0.10)' : 'rgba(24, 37, 39, 0.08)';
     const tickColor = isDark ? '#98a9aa' : '#5c6d70';
     const legendColor = isDark ? '#d5dddc' : '#2d3f42';
-    const fontFam = '"Plus Jakarta Sans", system-ui, sans-serif';
+    const fontFam = '"Public Sans", system-ui, sans-serif';
     const unit = cfg.unit || '';
     const stacked = Boolean(cfg.stacked);
 
