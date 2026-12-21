@@ -271,7 +271,7 @@
   }
 
   function renderWaterMap(container, ctx) {
-    const { points, districtsData, neighborhoods, focusedCoords, isMuni, onOpenReport, onOpenAdminReport, onNavigateAquaCity } = ctx;
+    const { points, districtsData, neighborhoods, waterQuality = [], focusedCoords, isMuni, onOpenReport, onOpenAdminReport, onNavigateAquaCity } = ctx;
     const districtMap = Object.fromEntries(districtsData.map((d) => [normalizeKey(d.key), d]));
     districtsData.forEach((d) => { districtMap[normalizeKey(d.displayName)] = d; });
     const neighMap = Object.fromEntries(neighborhoods.map((n) => [normalizeKey(n.name), n]));
@@ -294,6 +294,7 @@
       showDistrictBadges: true,
       showDmaPressureLayer: false,
       showLegend: false,
+      pickReportPointMode: false,
     };
 
     if (focusedCoords) {
@@ -382,6 +383,9 @@
             </button>
             <button type="button" id="wm-btn-province" title="Tüm Manisa İl Geneline Odaklan" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-muted text-ink-2 border border-line hover:text-ink transition-all cursor-pointer shadow-sm">
               <i data-lucide="compass" class="w-3.5 h-3.5 text-accent"></i><span class="hidden md:inline">Tüm Manisa</span>
+            </button>
+            <button type="button" id="wm-btn-pick-leak" title="Haritada tıkladığınız noktadan kaçak bildirimi açar" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-2 text-ink-2 border border-line hover:text-ink transition-all cursor-pointer">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5 text-bad"></i><span class="hidden lg:inline">Haritadan İşaretle</span>
             </button>
             <button type="button" id="wm-btn-report" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-bad-solid text-white font-bold text-xs shadow-sm transition-all cursor-pointer">
               <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i><span>Kaçak Bildir</span>
@@ -657,11 +661,29 @@
                     <span class="text-[11px] text-ink-3">Demo verisi + ihbarlar</span>
                   </div>
                   <div class="bg-muted p-3 rounded-xl border border-line">
-                    <span class="text-[11px] text-ink-3 flex items-center gap-1"><i data-lucide="sparkles" class="w-3 h-3 text-ok"></i>Depo / Baraj Doluluk</span>
-                    <div class="text-base font-semibold text-ok mt-0.5">%${district.reservoirLevelPercent}</div>
+                    <span class="text-[11px] text-ink-3 flex items-center gap-1"><i data-lucide="sparkles" class="w-3 h-3 text-ok"></i>Ana Depo &amp; Sondaj</span>
+                    <div class="text-base font-semibold text-ok mt-0.5">%${district.reservoirLevelPercent}${district.wellCount ? ` <span class="text-[11px] font-normal text-ink-3">· ${district.wellCount} kuyu</span>` : ''}</div>
                     <span class="text-[11px] text-ink-3 truncate block" title="${esc(district.waterSource)}">${esc(district.waterSource)}</span>
                   </div>
                 </div>
+
+                ${(() => {
+                  const q = (waterQuality || []).find((s) => normalizeKey(s.Ilce) === normalizeKey(district.displayName));
+                  if (!q) return '';
+                  return `
+                    <div class="rounded-xl border ${Number(q.Uygun) === 1 ? 'border-ok-line bg-ok-soft' : 'border-bad-line bg-bad-soft'} p-3 text-[11px] space-y-1">
+                      <div class="flex items-center justify-between">
+                        <span class="font-bold ${Number(q.Uygun) === 1 ? 'text-ok' : 'text-bad'}">İçme Suyu Kalitesi · ${esc(q.Nokta)}</span>
+                        <span class="font-bold ${Number(q.Uygun) === 1 ? 'text-ok' : 'text-bad'}">${Number(q.Uygun) === 1 ? 'Standartlara Uygun ✓' : 'İnceleme Gerekli'}</span>
+                      </div>
+                      <div class="flex flex-wrap gap-3 text-ink-2">
+                        <span>Bakiye Klor: <strong>${q.SerbestKlorMgL} mg/L</strong></span>
+                        <span>pH: <strong>${q.Ph}</strong></span>
+                        <span>Bulanıklık: <strong>${q.BulaniklikNtu} NTU</strong></span>
+                      </div>
+                    </div>
+                  `;
+                })()}
 
                 <div class="bg-surface-2 p-3.5 rounded-xl border border-line space-y-2.5">
                   <div class="flex items-center justify-between text-xs">
@@ -1290,7 +1312,29 @@
       renderSelectedNeighborhoodCard();
       mapInstance?.setView([38.68, 28.05], 9.3);
     });
-    document.getElementById('wm-btn-report')?.addEventListener('click', onOpenReport);
+    document.getElementById('wm-btn-pick-leak')?.addEventListener('click', () => {
+      state.pickReportPointMode = !state.pickReportPointMode;
+      const btn = document.getElementById('wm-btn-pick-leak');
+      const mapEl = document.getElementById('wm-leaflet-map');
+      if (btn) {
+        btn.className = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+          state.pickReportPointMode ? 'bg-bad-soft border-bad-line text-bad shadow-sm' : 'bg-surface-2 text-ink-2 border-line hover:text-ink'
+        }`;
+      }
+      if (mapEl) mapEl.style.cursor = state.pickReportPointMode ? 'crosshair' : '';
+      state.searchFeedback = state.pickReportPointMode ? 'Kaçak bildirmek istediğiniz yere haritada tıklayın.' : '';
+      updateFeedback();
+    });
+    mapInstance.on('click', (ev) => {
+      if (!state.pickReportPointMode) return;
+      state.pickReportPointMode = false;
+      const mapEl = document.getElementById('wm-leaflet-map');
+      if (mapEl) mapEl.style.cursor = '';
+      state.searchFeedback = '';
+      updateFeedback();
+      onOpenReport?.([ev.latlng.lat, ev.latlng.lng]);
+    });
+    document.getElementById('wm-btn-report')?.addEventListener('click', () => onOpenReport?.());
     document.getElementById('wm-reset-focus')?.addEventListener('click', () => {
       mapInstance?.setView([38.68, 28.05], 9.3);
     });

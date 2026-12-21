@@ -6,36 +6,54 @@
   let riskDoughnutChart = null;
 
   const SCENARIO_ASSUMPTIONS = {
-    baseYearlyLossM3: 18500000,
-    leakReductionPerTenthBar: 0.032,
+    baseYearlyLossM3: 23500000,
+    basePressureBar: 4.0,
+    favadExponentN1: 1.1,
     housingUnits: 420000,
     harvestPerRoofM3PerYear: 18.5,
     smartMeterMaxLossReduction: 0.16,
-    energyPerM3Kwh: 0.68,
-    electricityTLPerKwh: 4.25,
+    energyPerM3Kwh: 1.05,
+    electricityTLPerKwh: 4.81,
     waterUnitPriceTLPerM3: 35,
     carbonKgPerKwh: 0.442,
     reservoirYearlyActiveVolumeM3: 35000000,
+    prvCapexPerBarTL: 38000000,
+    amiMeterCapexTL: 2600,
+    rainIncentivePerUnitTL: 1200,
   };
 
   const SCENARIO_PRESETS = {
-    quick: { pressureReductionBar: 1.2, rainHarvestAdoptionPercent: 10, smartMeterCoveragePercent: 30 },
-    drought: { pressureReductionBar: 1.5, rainHarvestAdoptionPercent: 35, smartMeterCoveragePercent: 65 },
-    smart2030: { pressureReductionBar: 1.6, rainHarvestAdoptionPercent: 50, smartMeterCoveragePercent: 100 },
+    quick: { pressureReductionBar: 0.8, rainHarvestAdoptionPercent: 10, smartMeterCoveragePercent: 25 },
+    drought: { pressureReductionBar: 1.2, rainHarvestAdoptionPercent: 35, smartMeterCoveragePercent: 60 },
+    smart2030: { pressureReductionBar: 1.5, rainHarvestAdoptionPercent: 50, smartMeterCoveragePercent: 100 },
   };
 
   function calculateScenarioLocal(pressureReductionBar, rainHarvestAdoptionPercent, smartMeterCoveragePercent) {
     const A = SCENARIO_ASSUMPTIONS;
-    const pressureRate = (pressureReductionBar / 0.1) * A.leakReductionPerTenthBar;
-    const savedFromPressureM3 = Math.round(A.baseYearlyLossM3 * pressureRate);
+    const pRed = Math.max(0, Math.min(1.5, pressureReductionBar));
+    const p1 = Math.max(2.5, A.basePressureBar - pRed);
+    const favadReductionRatio = Math.max(0, 1 - Math.pow(p1 / A.basePressureBar, A.favadExponentN1));
+
+    const savedFromPressureM3 = Math.round(A.baseYearlyLossM3 * favadReductionRatio);
+    const remainingAfterPressure = Math.max(0, A.baseYearlyLossM3 - savedFromPressureM3);
+    const savedFromSmartMetersM3 = Math.round(remainingAfterPressure * (smartMeterCoveragePercent / 100) * A.smartMeterMaxLossReduction);
     const savedFromRainM3 = Math.round(A.housingUnits * (rainHarvestAdoptionPercent / 100) * A.harvestPerRoofM3PerYear);
-    const savedFromSmartMetersM3 = Math.round(A.baseYearlyLossM3 * (smartMeterCoveragePercent / 100) * A.smartMeterMaxLossReduction);
 
     const totalSavedWaterM3 = savedFromPressureM3 + savedFromRainM3 + savedFromSmartMetersM3;
     const lossReductionM3 = savedFromPressureM3 + savedFromSmartMetersM3;
     const savedEnergyKwh = Math.round(totalSavedWaterM3 * A.energyPerM3Kwh);
     const savedElectricityTL = savedEnergyKwh * A.electricityTLPerKwh;
     const savedWaterRevenueTL = totalSavedWaterM3 * A.waterUnitPriceTLPerM3;
+    const totalFinancialSavingsTL = Math.round(savedElectricityTL + savedWaterRevenueTL);
+
+    const totalCapexTL = Math.round(
+      pRed * A.prvCapexPerBarTL +
+      A.housingUnits * (smartMeterCoveragePercent / 100) * A.amiMeterCapexTL +
+      A.housingUnits * (rainHarvestAdoptionPercent / 100) * A.rainIncentivePerUnitTL
+    );
+    const estimatedPaybackMonths = totalFinancialSavingsTL > 0 && totalCapexTL > 0
+      ? Number(((totalCapexTL / totalFinancialSavingsTL) * 12).toFixed(1))
+      : 0;
 
     return {
       savedFromPressureM3,
@@ -46,9 +64,11 @@
       lossReductionPercent: (lossReductionM3 / A.baseYearlyLossM3) * 100,
       reservoirSharePercent: (totalSavedWaterM3 / A.reservoirYearlyActiveVolumeM3) * 100,
       savedEnergyKwh,
-      totalFinancialSavingsTL: Math.round(savedElectricityTL + savedWaterRevenueTL),
+      totalFinancialSavingsTL,
+      estimatedCapexTL: totalCapexTL,
       savedCarbonTons: Math.round((savedEnergyKwh * A.carbonKgPerKwh) / 1000),
-      estimatedPaybackMonths: Math.max(4.2, 28 - pressureReductionBar * 6 - smartMeterCoveragePercent * 0.12),
+      estimatedPaybackMonths,
+      residualPressureBar: Number(p1.toFixed(2)),
     };
   }
 
@@ -182,9 +202,9 @@
                     %${currentDistrictInfo.lossPercentage} Fiziksel Kayıp
                   </span>
                 </div>
-                <p class="text-xs text-ink-2 flex items-center gap-1.5">
+                <p class="text-xs text-ink-2 flex flex-wrap items-center gap-1.5">
                   <i data-lucide="sparkles" class="w-3.5 h-3.5 text-accent"></i>
-                  <span>Ana Su Kaynağı: <strong>${esc(currentDistrictInfo.waterSource)}</strong> (Doluluk: %${currentDistrictInfo.reservoirLevelPercent})</span>
+                  <span>Ana Su Kaynağı: <strong>${esc(currentDistrictInfo.waterSource)}</strong> · Ana Depo Doluluğu: <strong>%${currentDistrictInfo.reservoirLevelPercent}</strong>${currentDistrictInfo.wellCount ? ` · Sondaj: <strong>${currentDistrictInfo.wellCount} kuyu (~${currentDistrictInfo.avgHeadM} m)</strong>` : ''}</span>
                 </p>
               </div>
 
@@ -620,7 +640,7 @@
               <i data-lucide="droplet" class="w-4 h-4 text-accent"></i>
             </div>
             <div class="text-2xl sm:text-3xl font-semibold text-accent">${(sim.totalSavedWaterM3 / 1000000).toFixed(2)} Milyon m³</div>
-            <p class="text-[11px] text-ink-3 mt-1">Gördes Barajı yıllık aktif hacminin %${sim.reservoirSharePercent.toFixed(1)}'i</p>
+            <p class="text-[11px] text-ink-3 mt-1">Manisa yıllık referans su hacminin (35 M m³) %${sim.reservoirSharePercent.toFixed(1)}'i</p>
           </div>
 
           <div class="card p-5 rounded-xl border-l-4 border-l-ok-solid border-line bg-ok-soft">
@@ -647,19 +667,19 @@
               <i data-lucide="tree-pine" class="w-4 h-4 text-ok"></i>
             </div>
             <div class="text-2xl sm:text-3xl font-semibold text-ok">${formatNum(sim.savedCarbonTons)} Ton CO₂</div>
-            <p class="text-[11px] text-ok font-bold mt-1">Yatırım Geri Dönüşü (ROI): ~${sim.estimatedPaybackMonths.toFixed(1)} Ay</p>
+            <p class="text-[11px] text-ok font-bold mt-1">Tahmini CAPEX: ₺${(sim.estimatedCapexTL / 1000000).toFixed(0)}M · Geri Dönüş: ~${sim.estimatedPaybackMonths.toFixed(1)} Ay</p>
           </div>
         </div>
 
         <div class="bg-accent-soft border border-accent-line rounded-xl p-5 shadow-sm space-y-2">
           <div class="flex items-center gap-2">
             <i data-lucide="check-circle-2" class="w-5 h-5 text-accent"></i>
-            <h4 class="font-semibold text-ink text-sm">Senaryo özeti:</h4>
+            <h4 class="font-semibold text-ink text-sm">Senaryo özeti (FAVAD &amp; CAPEX Modeli):</h4>
           </div>
           <p class="text-xs text-ink-2 leading-relaxed">
             Seçilen politika bileşimiyle Manisa'nın yıllık su kayıp-kaçak hacmi
-            <strong class="text-ink"> %${sim.lossReductionPercent.toFixed(1)} oranında azaltılmaktadır</strong>.
-            Yağmur hasadı ise kayıp-kaçağı değil şebekeden çekilen su talebini azaltır ve bu orana dahil değildir. Elektrik maliyeti de buna bağlı olarak düşer. Yatırım maliyeti modellenmediği için kaba bir varsayımla <strong class="text-ok">~${sim.estimatedPaybackMonths.toFixed(1)} ay</strong> içinde geri dönüş öngörülmektedir.
+            <strong class="text-ink"> %${sim.lossReductionPercent.toFixed(1)} oranında azaltılmakta</strong>, gece şebeke basıncı güvenli işletme sınırı olan <strong class="text-ink">${sim.residualPressureBar.toFixed(1)} bar</strong> seviyesinde korunmaktadır.
+            PRV, akıllı sayaç ve yağmur hasadı teşviklerinden oluşan tahmini <strong class="text-ink">₺${(sim.estimatedCapexTL / 1000000).toFixed(1)} Milyon TL</strong> yatırımın geri dönüşü <strong class="text-ok">~${sim.estimatedPaybackMonths.toFixed(1)} ay (~${(sim.estimatedPaybackMonths / 12).toFixed(1)} yıl)</strong> olarak hesaplanmıştır.
           </p>
         </div>
 
@@ -700,7 +720,7 @@
       const slP = document.getElementById('sim-sl-pressure');
       const slR = document.getElementById('sim-sl-rain');
       const slS = document.getElementById('sim-sl-smart');
-      if (slP) slP.style.cssText = simSliderTrack(state.pressureReductionBar, 0.2, 1.8, 'var(--accent-solid)');
+      if (slP) slP.style.cssText = simSliderTrack(state.pressureReductionBar, 0.2, 1.5, 'var(--accent-solid)');
       if (slR) slR.style.cssText = simSliderTrack(state.rainHarvestAdoptionPercent, 5, 50, 'var(--ok-solid)');
       if (slS) slS.style.cssText = simSliderTrack(state.smartMeterCoveragePercent, 10, 100, 'var(--info-solid)');
       syncSimPresetButtons();
@@ -766,8 +786,8 @@
                   <span class="font-semibold text-ink">1. Gece Şebeke Basınç Düşürme (PRV):</span>
                   <span id="sim-lbl-pressure" class="font-semibold text-accent text-sm">-${state.pressureReductionBar.toFixed(1)} Bar</span>
                 </div>
-                <input id="sim-sl-pressure" type="range" aria-label="Gece şebeke basınç düşürme (bar)" min="0.2" max="1.8" step="0.1" value="${state.pressureReductionBar}"
-                  style="${simSliderTrack(state.pressureReductionBar, 0.2, 1.8, 'var(--accent-solid)')}"
+                <input id="sim-sl-pressure" type="range" aria-label="Gece şebeke basınç düşürme (bar)" min="0.2" max="1.5" step="0.1" value="${state.pressureReductionBar}"
+                  style="${simSliderTrack(state.pressureReductionBar, 0.2, 1.5, 'var(--accent-solid)')}"
                   class="w-full" />
                 <p class="text-[11px] text-ink-3 leading-tight">
                   Gece 00:00-05:00 arasında basıncı kısarak boru çatlak debisini ve patlama frekansını doğrudan düşürür.

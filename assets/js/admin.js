@@ -99,12 +99,48 @@
     'Gece Nöbetçi Vardiya Ekibi',
   ];
 
+  function compressPhotoFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Okunamadı'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Geçersiz görsel'));
+        img.onload = () => {
+          const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.72));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function isSlaBreached(rep) {
+    if (!rep || rep.status === 'resolved') return false;
+    const createdMs = Date.parse(rep.createdAt || '');
+    if (!Number.isFinite(createdMs)) return false;
+    const mins = (Date.now() - createdMs) / 60000;
+    if (rep.severity === 'high' && (rep.stage || 1) === 1 && mins > 45) return true;
+    if (mins > 1440) return true;
+    return false;
+  }
+
   function renderAdminPanel(container, ctx) {
+    const isAdminUser = (ctx.dbRole || window.SuyumApi.loadSession()?.dbRole || window.SuyumApi.loadSession()?.user?.dbRole) === 'yonetici';
     const state = {
-      subTab: 'queue', // queue | balance | users
+      subTab: 'queue', // queue | outages | infra | balance | users | audit | cost
       reports: [],
       districts: [],
       users: [],
+      outages: [],
+      wells: [],
+      qualitySamples: [],
+      auditLogs: [],
       statusFilter: 'all',
       severityFilter: 'all',
       reportQuery: '',
@@ -112,6 +148,8 @@
       draftStage: 1,
       draftTeam: MASKI_TEAMS[0],
       draftNote: '',
+      draftPipe: '',
+      draftAfterPhoto: '',
       savingStage: false,
       confirmDeleteReportId: null,
       showModalPhotos: false,
@@ -133,6 +171,8 @@
       state.draftStage = rep.stage || (rep.status === 'resolved' ? 4 : rep.status === 'reviewing' ? 2 : 1);
       state.draftTeam = rep.assignedTeam || MASKI_TEAMS[0];
       state.draftNote = rep.stageNote || '';
+      state.draftPipe = rep.pipeDiameter || '';
+      state.draftAfterPhoto = rep.afterPhotoUrl || '';
       state.confirmDeleteReportId = null;
       state.showModalPhotos = false;
       draw();
@@ -142,20 +182,35 @@
       if (!state.reports.length) state.loading = true;
       draw();
       try {
-        const [repRes, balRes, usrRes] = await Promise.all([
+        const reqs = [
           apiFetch('/leak-reports'),
           apiFetch('/water-balance'),
-          apiFetch('/auth/admin/users'),
-        ]);
-        state.reports = repRes.reports || [];
-        state.districts = balRes.districts || [];
-        state.users = usrRes.users || [];
+          apiFetch('/outages').catch(() => ({ outages: [] })),
+          apiFetch('/wells').catch(() => ({ wells: [] })),
+          apiFetch('/water-quality').catch(() => ({ samples: [] })),
+        ];
+        if (isAdminUser) {
+          reqs.push(apiFetch('/auth/admin/users').catch(() => ({ users: [] })));
+          reqs.push(apiFetch('/admin/audit-logs').catch(() => ({ logs: [] })));
+        }
+        const results = await Promise.all(reqs);
+        state.reports = results[0].reports || [];
+        state.districts = results[1].districts || [];
+        state.outages = results[2].outages || [];
+        state.wells = results[3].wells || [];
+        state.qualitySamples = results[4].samples || [];
+        if (isAdminUser) {
+          state.users = results[5]?.users || [];
+          state.auditLogs = results[6]?.logs || [];
+        }
         if (state.modalReportId) {
           const rep = state.reports.find((r) => r.id === state.modalReportId);
           if (rep) {
             state.draftStage = rep.stage || (rep.status === 'resolved' ? 4 : rep.status === 'reviewing' ? 2 : 1);
             state.draftTeam = rep.assignedTeam || MASKI_TEAMS[0];
             state.draftNote = rep.stageNote || '';
+            state.draftPipe = rep.pipeDiameter || '';
+            state.draftAfterPhoto = rep.afterPhotoUrl || '';
           } else {
             state.modalReportId = null;
           }
@@ -211,19 +266,33 @@
             </div>
 
             <div class="flex items-center gap-1.5">
-              <div class="flex items-center gap-1 p-1 rounded-xl border border-line bg-surface-2">
+              <div class="flex flex-wrap items-center gap-1 p-1 rounded-xl border border-line bg-surface-2">
                 <button type="button" data-adm-tab="queue"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     state.subTab === 'queue' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
                   }">İhbarlar (${state.reports.length})</button>
+                <button type="button" data-adm-tab="outages"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    state.subTab === 'outages' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
+                  }">Kesintiler (${state.outages.filter((o) => o.Durum !== 'tamamlandi').length})</button>
+                <button type="button" data-adm-tab="infra"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    state.subTab === 'infra' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
+                  }">Kuyular &amp; Kalite</button>
                 <button type="button" data-adm-tab="balance"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     state.subTab === 'balance' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
                   }">İlçe Dengesi</button>
-                <button type="button" data-adm-tab="users"
-                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    state.subTab === 'users' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
-                  }">Kullanıcılar (${state.users.length})</button>
+                ${isAdminUser ? `
+                  <button type="button" data-adm-tab="users"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      state.subTab === 'users' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
+                    }">Kullanıcılar (${state.users.length})</button>
+                  <button type="button" data-adm-tab="audit"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      state.subTab === 'audit' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
+                    }">Denetim İzi</button>
+                ` : ''}
                 <button type="button" data-adm-tab="cost"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     state.subTab === 'cost' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
@@ -253,7 +322,7 @@
       }
       if (state.subTab === 'cost' && !state.loading && window.SuyumCost) {
         const mount = document.getElementById('adm-cost-mount');
-        if (mount) window.SuyumCost.renderCostModule(mount);
+        if (mount) window.SuyumCost.renderCostModule(mount, { dbRole: ctx.dbRole });
       }
 
       if (focusInfo && focusInfo.id) {
@@ -269,9 +338,206 @@
 
     function renderTabBody() {
       if (state.subTab === 'queue') return renderQueueTab();
+      if (state.subTab === 'outages') return renderOutagesTab();
+      if (state.subTab === 'infra') return renderInfraTab();
       if (state.subTab === 'balance') return renderBalanceTab();
+      if (state.subTab === 'audit' && isAdminUser) return renderAuditTab();
       if (state.subTab === 'cost') return '<div id="adm-cost-mount"></div>';
-      return renderUsersTab();
+      if (isAdminUser) return renderUsersTab();
+      return renderQueueTab();
+    }
+
+    function renderOutagesTab() {
+      const distNames = (state.districts || []).map((d) => d.name);
+      const today = new Date().toISOString().slice(0, 10);
+      return `
+        <div class="space-y-4">
+          <form id="adm-outage-form" class="card p-5 rounded-xl border border-line space-y-3">
+            <h3 class="text-sm font-bold text-ink">Planlı / Plansız Su Kesintisi Duyurusu Ekle</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <select id="out-ilce" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink">
+                ${(distNames.length ? distNames : ['Yunusemre', 'Şehzadeler', 'Akhisar', 'Turgutlu', 'Salihli']).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}
+              </select>
+              <input id="out-mahalle" type="text" required placeholder="Mahalle adı (örn. Laleli)" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+              <select id="out-durum" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink">
+                <option value="aktif">Aktif Kesinti</option>
+                <option value="planli">Planlı Kesinti</option>
+              </select>
+              <input id="out-baslik" type="text" required placeholder="Başlık (örn. Ana Hat Vana Değişimi)" class="sm:col-span-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+              <label class="flex items-center gap-2 text-ink-2 px-2"><input id="out-tanker" type="checkbox" /> <span>Su Tankeri Desteği Var</span></label>
+              <input id="out-baslangic" type="text" required value="${today} 09:00" placeholder="Başlangıç (YYYY-AA-GG SS:DD)" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+              <input id="out-bitis" type="text" required value="${today} 15:00" placeholder="Tahmini Bitiş (YYYY-AA-GG SS:DD)" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+              <input id="out-neden" type="text" placeholder="Açıklama / Neden" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-full bg-accent-solid text-white text-xs font-bold cursor-pointer">Kesinti Duyurusunu Yayınla</button>
+          </form>
+
+          <div class="card rounded-xl border border-line overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-surface-2 text-ink-3">
+                <tr>
+                  <th class="px-4 py-3">İlçe / Mahalle</th>
+                  <th class="px-4 py-3">Başlık &amp; Neden</th>
+                  <th class="px-4 py-3">Zaman Aralığı</th>
+                  <th class="px-4 py-3">Durum</th>
+                  <th class="px-4 py-3 text-right">İşlem</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200/20">
+                ${state.outages.map((o) => `
+                  <tr>
+                    <td class="px-4 py-2.5 font-semibold text-ink">${esc(o.Ilce)} · ${esc(o.Mahalle)}</td>
+                    <td class="px-4 py-2.5 text-ink-2"><strong>${esc(o.Baslik)}</strong><div class="text-[11px] text-ink-3">${esc(o.Neden)}${Number(o.TankerDestegi) === 1 ? ' · Tanker destekli' : ''}</div></td>
+                    <td class="px-4 py-2.5 font-mono text-[11px] text-ink-2">${esc(o.Baslangic)} → ${esc(o.TahminiBitis)}</td>
+                    <td class="px-4 py-2.5">
+                      <select data-outage-status="${o.KesintiId}" class="rounded-lg border border-line bg-surface-2 px-2 py-1 text-xs text-ink">
+                        <option value="planli" ${o.Durum === 'planli' ? 'selected' : ''}>Planlı</option>
+                        <option value="aktif" ${o.Durum === 'aktif' ? 'selected' : ''}>Aktif</option>
+                        <option value="tamamlandi" ${o.Durum === 'tamamlandi' ? 'selected' : ''}>Tamamlandı</option>
+                      </select>
+                    </td>
+                    <td class="px-4 py-2.5 text-right">
+                      <button type="button" data-del-outage="${o.KesintiId}" class="px-2.5 py-1 rounded-lg border border-bad-line bg-bad-soft text-bad text-xs cursor-pointer">Sil</button>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-ink-3">Kayıtlı kesinti yok.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInfraTab() {
+      const distNames = (state.districts || []).map((d) => d.name);
+      const lowEffCount = state.wells.filter((w) => w.verimAlarmi).length;
+      return `
+        <div class="space-y-5">
+          <!-- Sondaj Kuyuları & Pompa Verimliliği -->
+          <div class="card p-5 rounded-xl border border-line space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-ink">Sondaj Kuyuları &amp; Pompa Verimlilik Envanteri</h3>
+                <p class="text-xs text-ink-3">Verimi %55 altına düşen dalgıç pompalar yüksek elektrik tüketimi nedeniyle otomatik bakım alarmı üretir.</p>
+              </div>
+              <span class="px-3 py-1 rounded-full text-xs font-bold ${lowEffCount > 0 ? 'bg-bad-soft text-bad border border-bad-line' : 'bg-ok-soft text-ok border border-ok-line'}">
+                ${lowEffCount > 0 ? `${lowEffCount} Pompada Verim Alarmı (< %55)` : 'Tüm Pompalar Normal'}
+              </span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-surface-2 text-ink-3">
+                  <tr>
+                    <th class="px-3 py-2.5">İlçe · Kuyu Adı</th>
+                    <th class="px-3 py-2.5">Dinamik Seviye</th>
+                    <th class="px-3 py-2.5">Debi / Güç</th>
+                    <th class="px-3 py-2.5">Özgül Enerji</th>
+                    <th class="px-3 py-2.5">Pompa Verimi (%)</th>
+                    <th class="px-3 py-2.5">Durum</th>
+                    <th class="px-3 py-2.5 text-right">Kaydet</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200/20">
+                  ${state.wells.map((w) => `
+                    <tr class="${w.verimAlarmi ? 'bg-bad-soft' : ''}">
+                      <td class="px-3 py-2 font-semibold text-ink">${esc(w.Ilce)} · ${esc(w.Ad)}${w.verimAlarmi ? ' <span class="text-[10px] px-1.5 py-0.5 rounded bg-bad-solid text-white ml-1">Revizyon Önerisi</span>' : ''}</td>
+                      <td class="px-3 py-2 text-ink-2">${w.DinamikSeviyeM} m <span class="text-ink-3">(Kuyu: ${w.DerinlikM} m)</span></td>
+                      <td class="px-3 py-2 text-ink-2">${w.DebiLs} L/sn · ${w.GucKw} kW</td>
+                      <td class="px-3 py-2 font-mono font-semibold text-accent">${w.ozgulEnerjiKwhM3} kWh/m³</td>
+                      <td class="px-3 py-2"><input id="well-eff-${w.KuyuId}" type="number" min="10" max="100" step="0.5" value="${w.VerimYuzde}" class="w-20 rounded-lg border border-line bg-surface px-2 py-1 text-xs" /></td>
+                      <td class="px-3 py-2">
+                        <select id="well-st-${w.KuyuId}" class="rounded-lg border border-line bg-surface px-2 py-1 text-xs">
+                          <option value="aktif" ${w.Durum === 'aktif' ? 'selected' : ''}>Aktif</option>
+                          <option value="bakim" ${w.Durum === 'bakim' ? 'selected' : ''}>Bakımda</option>
+                          <option value="arizali" ${w.Durum === 'arizali' ? 'selected' : ''}>Arızalı</option>
+                        </select>
+                      </td>
+                      <td class="px-3 py-2 text-right">
+                        <button type="button" data-save-well="${w.KuyuId}" class="px-2.5 py-1 rounded-lg bg-accent-solid text-white text-xs font-semibold cursor-pointer">Güncelle</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- İçme Suyu Kalitesi & Bakiye Klor -->
+          <div class="card p-5 rounded-xl border border-line space-y-3">
+            <h3 class="text-sm font-bold text-ink">İçme Suyu Kalitesi &amp; Bakiye Klor Numune Kaydı</h3>
+            <form id="adm-quality-form" class="grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
+              <select id="qual-ilce" class="rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-ink">
+                ${(distNames.length ? distNames : ['Yunusemre', 'Şehzadeler', 'Akhisar']).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}
+              </select>
+              <input id="qual-nokta" type="text" required placeholder="Numune noktası" class="rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-ink" />
+              <input id="qual-klor" type="number" step="0.01" required value="0.35" placeholder="Klor (mg/L)" class="rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-ink" />
+              <input id="qual-ph" type="number" step="0.05" required value="7.40" placeholder="pH" class="rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-ink" />
+              <input id="qual-bul" type="number" step="0.05" required value="0.45" placeholder="Bulanıklık (NTU)" class="rounded-lg border border-line bg-surface-2 px-2.5 py-2 text-ink" />
+              <button type="submit" class="rounded-lg bg-accent-solid text-white font-bold px-3 py-2 cursor-pointer">Numune Ekle</button>
+            </form>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-surface-2 text-ink-3">
+                  <tr>
+                    <th class="px-3 py-2">İlçe · Nokta</th>
+                    <th class="px-3 py-2">Bakiye Klor (0,2–0,5)</th>
+                    <th class="px-3 py-2">pH (6,5–9,5)</th>
+                    <th class="px-3 py-2">Bulanıklık (≤1 NTU)</th>
+                    <th class="px-3 py-2">Yönetmelik</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200/20">
+                  ${state.qualitySamples.slice(0, 12).map((s) => `
+                    <tr>
+                      <td class="px-3 py-2 font-semibold text-ink">${esc(s.Ilce)} · ${esc(s.Nokta)}</td>
+                      <td class="px-3 py-2 font-mono">${s.SerbestKlorMgL} mg/L</td>
+                      <td class="px-3 py-2 font-mono">${s.Ph}</td>
+                      <td class="px-3 py-2 font-mono">${s.BulaniklikNtu} NTU</td>
+                      <td class="px-3 py-2">${Number(s.Uygun) === 1 ? '<span class="text-ok font-bold">Uygun ✓</span>' : '<span class="text-bad font-bold">Sınır Dışı !</span>'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAuditTab() {
+      return `
+        <div class="card rounded-xl border border-line overflow-x-auto">
+          <div class="p-4 border-b border-line flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-ink">Kurumsal Denetim İzi (Audit Log)</h3>
+              <p class="text-xs text-ink-3">Tarife, kullanıcı, su bilançosu, kesinti ve ihbar değişikliklerinin değiştirilemez kaydı.</p>
+            </div>
+            <span class="text-xs text-ink-3">${state.auditLogs.length} kayıt</span>
+          </div>
+          <table class="w-full text-left text-xs">
+            <thead class="bg-surface-2 text-ink-3">
+              <tr>
+                <th class="px-4 py-2.5">Tarih</th>
+                <th class="px-4 py-2.5">Yetkili / Rol</th>
+                <th class="px-4 py-2.5">İşlem</th>
+                <th class="px-4 py-2.5">Hedef</th>
+                <th class="px-4 py-2.5">Detay</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200/20">
+              ${state.auditLogs.map((l) => `
+                <tr>
+                  <td class="px-4 py-2 font-mono text-[11px] text-ink-3">${esc((l.Tarih || '').slice(0, 19).replace('T', ' '))}</td>
+                  <td class="px-4 py-2 font-medium text-ink">${esc(l.KullaniciAd)} <span class="text-ink-3">(${esc(l.Rol)})</span></td>
+                  <td class="px-4 py-2 font-semibold text-accent">${esc(l.Islem)}</td>
+                  <td class="px-4 py-2 text-ink-2">${esc(l.Hedef)}</td>
+                  <td class="px-4 py-2 font-mono text-[11px] text-ink-3 truncate max-w-xs">${esc(l.DetayJson || '')}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-ink-3">Henüz denetim kaydı yok.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      `;
     }
 
     function renderQueueTab() {
@@ -313,14 +579,17 @@
               const st = STATUS_META[r.status] || STATUS_META.received;
               const sev = SEVERITY_META[r.severity] || SEVERITY_META.medium;
               const rStage = r.stage || (r.status === 'resolved' ? 4 : r.status === 'reviewing' ? 2 : 1);
+              const slaWarn = isSlaBreached(r);
               return `
                 <div role="button" tabindex="0" data-open-report="${esc(r.id)}"
-                  class="card p-4 rounded-xl border border-line hover:border-accent-line transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  class="card p-4 rounded-xl border ${slaWarn ? 'border-bad-line' : 'border-line'} hover:border-accent-line transition-colors cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div class="space-y-1 min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2">
                       <span class="px-2 py-0.5 rounded-md border text-[11px] font-semibold ${st.cls}">${esc(st.label)}</span>
                       <strong class="text-sm text-ink">${esc(r.neighborhood)} · ${esc(r.district)}</strong>
                       <span class="text-[11px] font-semibold ${sev.cls}">${esc(sev.label)}</span>
+                      ${slaWarn ? '<span class="px-2 py-0.5 rounded-full bg-bad-solid text-white text-[10px] font-bold">SLA Gecikmesi !</span>' : ''}
+                      ${r.parentReportId ? `<span class="px-2 py-0.5 rounded-full bg-muted text-ink-3 text-[10px]">Mükerrer → #${esc(r.parentReportId)}</span>` : ''}
                     </div>
                     <p class="text-xs text-ink-2 truncate">${esc(r.description)}</p>
                     <p class="text-[11px] text-ink-3">
@@ -460,9 +729,9 @@
               </div>
             </div>
 
-            <!-- Ekip & Saha Notu -->
+            <!-- Ekip, Boru Çapı, Onarım Sonrası Fotoğraf & Saha Notu -->
             <form id="adm-stage-form" class="space-y-3">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label for="adm-stage-team" class="block text-xs font-semibold text-ink-2 mb-1">Sorumlu Ekip</label>
                   <select id="adm-stage-team" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
@@ -470,11 +739,29 @@
                   </select>
                 </div>
                 <div>
-                  <label for="adm-stage-note" class="block text-xs font-semibold text-ink-2 mb-1">Saha Notu / Açıklama</label>
-                  <input id="adm-stage-note" type="text" value="${esc(state.draftNote)}" placeholder="Örn: Ekip sevk edildi, conta değişimi yapılıyor..."
-                    class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+                  <label for="adm-stage-pipe" class="block text-xs font-semibold text-ink-2 mb-1">Boru Çapı / Hat</label>
+                  <select id="adm-stage-pipe" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
+                    <option value="">Belirtilmedi</option>
+                    ${['DN32 Branşman', 'DN63 PE', 'DN100 PVC', 'DN150 Duktil', 'DN200 Çelik', 'DN300+ Ana İsale', 'Kanalizasyon Q200'].map((p) => `<option value="${p}" ${state.draftPipe === p ? 'selected' : ''}>${p}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label for="adm-after-photo" class="block text-xs font-semibold text-ink-2 mb-1">Onarım Sonrası Fotoğraf</label>
+                  <input id="adm-after-photo" type="file" accept="image/*" class="w-full rounded-xl border border-line bg-surface-2 px-2.5 py-1.5 text-[11px] text-ink" />
                 </div>
               </div>
+              <div>
+                <label for="adm-stage-note" class="block text-xs font-semibold text-ink-2 mb-1">Saha Notu / Açıklama</label>
+                <input id="adm-stage-note" type="text" value="${esc(state.draftNote)}" placeholder="Örn: Ekip sevk edildi, conta değişimi yapılıyor..."
+                  class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+              </div>
+              ${state.draftAfterPhoto ? `
+                <div class="flex items-center gap-3 rounded-xl border border-ok-line bg-ok-soft p-2.5 text-xs">
+                  <img src="${esc(state.draftAfterPhoto)}" class="h-12 w-16 object-cover rounded-lg border border-line" />
+                  <span class="text-ok font-semibold flex-1">Onarım sonrası fotoğraf eklendi</span>
+                  <button type="button" id="adm-clear-after-photo" class="text-bad text-[11px] underline cursor-pointer">Kaldır</button>
+                </div>
+              ` : ''}
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-[10px] font-semibold text-ink-3">Hızlı Not:</span>
                 ${activeStageInfo.quickNotes.map((qn) => `
@@ -484,6 +771,17 @@
                   </button>
                 `).join('')}
               </div>
+
+              ${state.reports.filter((x) => x.id !== rep.id && !x.parentReportId && x.district === rep.district).length ? `
+                <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-line text-xs">
+                  <span class="text-[11px] text-ink-3">Mükerrer İhbar Birleştir:</span>
+                  <select id="adm-merge-parent" class="flex-1 min-w-[160px] rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-[11px] text-ink">
+                    <option value="">Ana iş emri seçin...</option>
+                    ${state.reports.filter((x) => x.id !== rep.id && !x.parentReportId && x.district === rep.district).slice(0, 15).map((x) => `<option value="${esc(x.id)}">#${esc(x.id)} · ${esc(x.neighborhood)} (Aşama ${x.stage || 1}/4)</option>`).join('')}
+                  </select>
+                  <button type="button" id="adm-merge-btn" class="px-3 py-1.5 rounded-lg border border-warn-line bg-warn-soft text-warn text-[11px] font-semibold cursor-pointer">Birleştir</button>
+                </div>
+              ` : ''}
 
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 ${curStage < 4 ? `
@@ -542,7 +840,7 @@
                     <td class="px-4 py-2.5 font-semibold text-ink">${esc(d.name)}</td>
                     <td class="px-4 py-2.5"><input type="number" id="bal-sup-${d.id}" value="${d.suppliedM3}" class="w-28 rounded-lg border border-line bg-surface-2 px-2 py-1 text-xs" /></td>
                     <td class="px-4 py-2.5"><input type="number" id="bal-mea-${d.id}" value="${d.measuredM3}" class="w-28 rounded-lg border border-line bg-surface-2 px-2 py-1 text-xs" /></td>
-                    <td class="px-4 py-2.5 font-bold ${d.lossPercentage >= 35 ? 'text-bad' : 'text-warn'}">%${d.lossPercentage.toFixed(1)}</td>
+                    <td class="px-4 py-2.5 font-bold ${d.lossPercentage > 30 ? 'text-bad' : d.lossPercentage > 25 ? 'text-warn' : 'text-ok'}">%${d.lossPercentage.toFixed(1)}</td>
                     <td class="px-4 py-2.5 text-right">
                       <button type="button" data-save-bal="${esc(d.name)}" data-bal-id="${d.id}" class="px-3 py-1 rounded-lg bg-accent-solid text-white text-xs font-semibold cursor-pointer">Kaydet</button>
                     </td>
@@ -630,7 +928,7 @@
           datasets: [{
             label: 'Kayıp-Kaçak Oranı',
             data: sorted.map((d) => Number((d.lossPercentage || 0).toFixed(1))),
-            backgroundColor: sorted.map((d) => (d.lossPercentage >= 35 ? '#f43f5e' : d.lossPercentage >= 25 ? '#f59e0b' : '#10b981')),
+            backgroundColor: sorted.map((d) => (d.lossPercentage > 30 ? '#cc4430' : d.lossPercentage > 25 ? '#c26a19' : '#1b6e4c')),
             borderRadius: 6,
           }],
         },
@@ -651,10 +949,13 @@
             stage: targetStage,
             assignedTeam: state.draftTeam,
             stageNote: state.draftNote,
+            pipeDiameter: state.draftPipe,
+            afterPhotoUrl: state.draftAfterPhoto,
           }),
         });
         state.msg = `İhbar #${state.modalReportId} — Aşama ${targetStage}/4 olarak kaydedildi.`;
         await loadAll();
+        ctx.onDataChanged?.();
       } catch (e) {
         state.err = e.message;
       } finally {
@@ -689,7 +990,26 @@
         btn.addEventListener('click', () => { state.draftStage = parseInt(btn.getAttribute('data-pick-stage'), 10); draw(); });
       });
       document.getElementById('adm-stage-team')?.addEventListener('change', (e) => { state.draftTeam = e.target.value; });
+      document.getElementById('adm-stage-pipe')?.addEventListener('change', (e) => { state.draftPipe = e.target.value; });
       document.getElementById('adm-stage-note')?.addEventListener('input', (e) => { state.draftNote = e.target.value; });
+      document.getElementById('adm-after-photo')?.addEventListener('change', async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const url = await compressPhotoFile(f).catch(() => '');
+        if (url) { state.draftAfterPhoto = url; draw(); }
+      });
+      document.getElementById('adm-clear-after-photo')?.addEventListener('click', () => { state.draftAfterPhoto = ''; draw(); });
+      document.getElementById('adm-merge-btn')?.addEventListener('click', async () => {
+        const parentId = document.getElementById('adm-merge-parent')?.value || '';
+        if (!parentId || !state.modalReportId) return;
+        try {
+          await apiFetch(`/leak-reports/${encodeURIComponent(state.modalReportId)}/merge`, { method: 'POST', body: JSON.stringify({ parentReportId: parentId }) });
+          state.msg = `İhbar #${state.modalReportId}, #${parentId} ana iş emri ile birleştirildi.`;
+          state.modalReportId = null;
+          await loadAll();
+          ctx.onDataChanged?.();
+        } catch (e) { state.err = e.message; draw(); }
+      });
       container.querySelectorAll('[data-quick-note]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const val = btn.getAttribute('data-quick-note') || '';
@@ -750,10 +1070,86 @@
           const measuredM3 = Number(document.getElementById(`bal-mea-${id}`).value);
           try {
             await apiFetch(`/water-balance/${encodeURIComponent(name)}`, { method: 'PATCH', body: JSON.stringify({ suppliedM3, measuredM3 }) });
-            state.msg = `${name} su dengesi güncellendi.`;
+            state.msg = `${name} su dengesi güncellendi (Harita ve Üst Özet yenilendi).`;
             await loadAll();
+            ctx.onDataChanged?.();
           } catch (e) { state.err = e.message; draw(); }
         });
+      });
+
+      // Kesinti CRUD
+      document.getElementById('adm-outage-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await apiFetch('/outages', {
+            method: 'POST',
+            body: JSON.stringify({
+              ilce: document.getElementById('out-ilce').value,
+              mahalle: document.getElementById('out-mahalle').value.trim(),
+              durum: document.getElementById('out-durum').value,
+              baslik: document.getElementById('out-baslik').value.trim(),
+              neden: document.getElementById('out-neden').value.trim(),
+              baslangic: document.getElementById('out-baslangic').value.trim(),
+              tahminiBitis: document.getElementById('out-bitis').value.trim(),
+              tankerDestegi: document.getElementById('out-tanker').checked,
+            }),
+          });
+          state.msg = 'Su kesintisi duyurusu yayınlandı.';
+          await loadAll();
+          ctx.onDataChanged?.();
+        } catch (err) { state.err = err.message; draw(); }
+      });
+      container.querySelectorAll('[data-outage-status]').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          try {
+            await apiFetch(`/outages/${sel.getAttribute('data-outage-status')}`, { method: 'PATCH', body: JSON.stringify({ durum: sel.value }) });
+            state.msg = 'Kesinti durumu güncellendi.';
+            await loadAll();
+            ctx.onDataChanged?.();
+          } catch (err) { state.err = err.message; draw(); }
+        });
+      });
+      container.querySelectorAll('[data-del-outage]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await apiFetch(`/outages/${btn.getAttribute('data-del-outage')}`, { method: 'DELETE' });
+            state.msg = 'Kesinti kaydı silindi.';
+            await loadAll();
+            ctx.onDataChanged?.();
+          } catch (err) { state.err = err.message; draw(); }
+        });
+      });
+
+      // Sondaj Kuyusu & Su Kalitesi
+      container.querySelectorAll('[data-save-well]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const wid = btn.getAttribute('data-save-well');
+          const verimYuzde = Number(document.getElementById(`well-eff-${wid}`)?.value || 60);
+          const durum = document.getElementById(`well-st-${wid}`)?.value || 'aktif';
+          try {
+            await apiFetch(`/wells/${wid}`, { method: 'PATCH', body: JSON.stringify({ verimYuzde, durum }) });
+            state.msg = `Kuyu #${wid} güncellendi.`;
+            await loadAll();
+          } catch (err) { state.err = err.message; draw(); }
+        });
+      });
+      document.getElementById('adm-quality-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await apiFetch('/water-quality', {
+            method: 'POST',
+            body: JSON.stringify({
+              ilce: document.getElementById('qual-ilce').value,
+              nokta: document.getElementById('qual-nokta').value.trim(),
+              serbestKlorMgL: Number(document.getElementById('qual-klor').value),
+              ph: Number(document.getElementById('qual-ph').value),
+              bulaniklikNtu: Number(document.getElementById('qual-bul').value),
+            }),
+          });
+          state.msg = `Su kalitesi numunesi eklendi (${res.uygun ? 'Yönetmeliğe Uygun ✓' : 'Sınır Dışı Uyarı !'}).`;
+          await loadAll();
+          ctx.onDataChanged?.();
+        } catch (err) { state.err = err.message; draw(); }
       });
 
       document.getElementById('adm-usr-search')?.addEventListener('input', (e) => { state.userSearch = e.target.value; draw({ id: 'adm-usr-search', pos: e.target.selectionStart }); });

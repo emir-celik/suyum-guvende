@@ -55,19 +55,24 @@
 
   function renderRainSave(container, ctx) {
     const months = ctx.rainfallMonths || [];
+    const currentMonthIdx = new Date().getMonth();
+    const defaultMonthName = months[currentMonthIdx]?.month || months[0]?.month || 'Ocak';
+    const meskenTariff = (ctx.tariffs || []).find((t) => t.AboneGrubu === 'mesken');
+    const tariffPrice = meskenTariff && Number(meskenTariff.Kademe1Fiyat) > 0 ? Math.round(Number(meskenTariff.Kademe1Fiyat)) : 35;
     const state = {
       showCalculationNotes: false,
       roofArea: 120,
       roofTypeId: 'tile',
-      selectedMonth: months.find((m) => m.month === 'Mayıs')?.month || months[0]?.month || 'Mayıs',
+      selectedMonth: defaultMonthName,
       tankCapacity: 3000,
-      unitPricePerM3: 35,
+      unitPricePerM3: Math.min(80, Math.max(15, tariffPrice)),
       firstFlushFilter: false,
       householdSize: 4,
       usageScenario: 'toilet',
 
       // Async data
       forecast: [],
+      forecastSource: '',
       forecastLoading: true,
       dbNeighborhoods: [],
       dbLoading: true,
@@ -100,23 +105,44 @@
         Math.max(500, Math.ceil((state.roofArea * wettestMonth.rainfallMm * effectiveCoefficient * 0.6) / 500) * 500),
       );
 
-      const totalYearlyRainfall = months.reduce((acc, cur) => acc + (cur.rainfallMm || 0), 0);
-      const yearly = calculateRainHarvest({
-        roofAreaM2: state.roofArea,
-        rainfallMm: totalYearlyRainfall,
-        tankCapacityLitres: Number.MAX_SAFE_INTEGER,
-        runoffCoefficient: effectiveCoefficient,
-        waterUnitPriceTLPerM3: state.unitPricePerM3,
-      });
-
       const scenario = USAGE_SCENARIOS.find((s) => s.id === state.usageScenario) || USAGE_SCENARIOS[1];
       const dailyNonPotableNeed = state.householdSize * scenario.dailyLitresPerPerson;
-      const autonomyDays = dailyNonPotableNeed > 0 ? monthly.storedLitres / dailyNonPotableNeed : 0;
       const monthlyNonPotableNeed = dailyNonPotableNeed * 30;
+
+      // Gerçekçi 12 aylık depo kısıtlı su dengesi (sonsuz depo hatası giderildi)
+      let yearlyHarvestable = 0;
+      let yearlyUsable = 0;
+      let yearlyOverflow = 0;
+      let carryOverTank = 0;
+      months.forEach((mo) => {
+        const inflow = state.roofArea * (mo.rainfallMm || 0) * effectiveCoefficient;
+        yearlyHarvestable += inflow;
+        // Ay içinde kullanılabilen + depoda saklanabilen net kapasite (aylık 2 dolum-boşalım döngüsü sınırı + depo hacmi)
+        const available = carryOverTank + inflow;
+        const maxCapture = Math.min(available, state.tankCapacity + Math.min(monthlyNonPotableNeed, state.tankCapacity * 1.5));
+        const usedThisMonth = Math.min(maxCapture, monthlyNonPotableNeed);
+        const endTank = Math.min(state.tankCapacity, Math.max(0, maxCapture - usedThisMonth));
+        const overflowThisMonth = Math.max(0, available - usedThisMonth - endTank);
+        yearlyUsable += usedThisMonth;
+        yearlyOverflow += overflowThisMonth;
+        carryOverTank = endTank;
+      });
+      // Depo sonunda kalan kullanılabilir hacim
+      yearlyUsable = Math.min(yearlyHarvestable, yearlyUsable + carryOverTank);
+      const yearly = {
+        harvestableLitres: Math.round(yearlyUsable),
+        rawRoofLitres: Math.round(yearlyHarvestable),
+        storedLitres: Math.round(yearlyUsable),
+        overflowLitres: Math.round(yearlyOverflow),
+        savingsTL: Math.round(((yearlyUsable / 1000) * state.unitPricePerM3) * 100) / 100,
+        runoffCoefficient: effectiveCoefficient,
+      };
+
+      const autonomyDays = dailyNonPotableNeed > 0 ? monthly.storedLitres / dailyNonPotableNeed : 0;
       const coveragePct = monthlyNonPotableNeed > 0 ? Math.min(100, Math.round((monthly.storedLitres / monthlyNonPotableNeed) * 100)) : 0;
       const estimatedSetupCostTL = Math.round(4500 + state.tankCapacity * 2.4);
       const paybackYears = yearly.savingsTL > 0 ? estimatedSetupCostTL / yearly.savingsTL : null;
-      const co2SavedKg = (yearly.harvestableLitres / 1000) * 0.34;
+      const co2SavedKg = (yearly.storedLitres / 1000) * 0.46; // Manisa 1.05 kWh/m³ × 0.442 kg/kWh ≈ 0.46 kg CO₂/m³
 
       return {
         activeRoof,
@@ -185,10 +211,11 @@
           </p>
 
           <p class="text-[11px] leading-relaxed text-ink-3">
-            Hava tahmini belirsizdir; mm değeri ana model toplamını, % değeri gün içi yağış ihtimalini gösterir. Günlük taşma ve tüketim ayrıca modellenmemiştir.
-            <a href="https://open-meteo.com/" target="_blank" rel="noreferrer noopener" class="underline underline-offset-2 hover:text-ink">
-              Hava verisi: Open-Meteo.com
-            </a>
+            Hava tahmini belirsizdir; mm değeri ana model toplamını, % değeri gün içi yağış ihtimalini gösterir.
+            ${state.forecastSource === 'open-meteo'
+              ? '<span class="text-ok font-semibold">Canlı Open-Meteo.com verisi</span>'
+              : '<span class="text-warn font-semibold">Çevrimdışı örnek tahmin verisi (Open-Meteo erişilemedi)</span>'
+            }
           </p>
         </section>
       `;
@@ -791,9 +818,9 @@
               <!-- Su Deposu Doluluk Paneli -->
               <div class="card p-6 rounded-xl border border-line relative overflow-hidden flex flex-col sm:flex-row items-center gap-6">
                 <div class="relative w-36 h-48 bg-surface-2 rounded-xl border-2 border-accent-line p-1.5 shadow-inner flex flex-col justify-end overflow-hidden shrink-0">
-                  <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/4 border-t border-dashed border-line/60"></div>
-                  <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/2 border-t border-dashed border-line/60"></div>
-                  <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-3/4 border-t border-dashed border-line/60"></div>
+                  <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/4 border-t border-dashed border-line"></div>
+                  <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-1/2 border-t border-dashed border-line"></div>
+                  <div aria-hidden="true" class="pointer-events-none absolute inset-x-2 top-3/4 border-t border-dashed border-line"></div>
                   <div id="rs-tank-fill" class="w-full rounded-lg transition-all duration-700 relative bg-gradient-to-t from-cyan-700 via-cyan-500 to-teal-400 border-t-2 border-cyan-200/90 shadow-[0_-4px_16px_rgba(34,211,238,0.25)]"
                     style="height: ${Math.max(8, monthly.tankFillPercent)}%"></div>
                   <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -966,6 +993,7 @@
               tankCapacityLitres: state.tankCapacity,
               rainfallMm: m.customRainfall,
               runoffCoefficient: m.effectiveCoefficient,
+              waterUnitPriceTLPerM3: state.unitPricePerM3,
               district: neighObj?.IlceAd || 'Yunusemre',
               neighborhood: neighObj?.Ad || '',
             }),
@@ -1078,6 +1106,7 @@
     // Asenkron verileri çek
     apiFetch('/rainfall/forecast').then((res) => {
       state.forecast = res.days || [];
+      state.forecastSource = res.source || 'demo_fallback';
       state.forecastLoading = false;
       const fcWrap = document.getElementById('rs-forecast-wrap');
       if (fcWrap) {

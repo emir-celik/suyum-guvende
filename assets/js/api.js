@@ -35,7 +35,12 @@
 
   function loadSession() {
     try {
-      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      // Eski sürümlerden kalan kalıcı localStorage oturumunu temizle;
+      // yeni sekme / tarayıcı açılışında her zaman giriş ekranı gelsin.
+      if (localStorage.getItem(AUTH_STORAGE_KEY)) {
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      }
+      const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -44,12 +49,14 @@
 
   function saveSession(session) {
     try {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
     } catch {}
   }
 
   function clearSession() {
     try {
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {}
   }

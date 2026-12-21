@@ -26,19 +26,19 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="assets/css/style.css?v=6" />
+  <link rel="stylesheet" href="assets/css/style.css?v=7" />
 </head>
 <body class="bg-canvas text-ink">
   <div id="app-root"></div>
 
-  <script src="assets/js/api.js?v=5"></script>
-  <script src="assets/js/auth.js?v=5"></script>
-  <script src="assets/js/watermap.js?v=7"></script>
-  <script src="assets/js/aquaguard.js?v=5"></script>
-  <script src="assets/js/aquacity.js?v=5"></script>
-  <script src="assets/js/rainsave.js?v=5"></script>
-  <script src="assets/js/cost.js?v=5"></script>
-  <script src="assets/js/admin.js?v=6"></script>
-  <script src="assets/js/app.js?v=5"></script>
+  <script src="assets/js/api.js?v=8"></script>
+  <script src="assets/js/auth.js?v=8"></script>
+  <script src="assets/js/watermap.js?v=8"></script>
+  <script src="assets/js/aquaguard.js?v=9"></script>
+  <script src="assets/js/aquacity.js?v=8"></script>
+  <script src="assets/js/rainsave.js?v=8"></script>
+  <script src="assets/js/cost.js?v=8"></script>
+  <script src="assets/js/admin.js?v=8"></script>
+  <script src="assets/js/app.js?v=8"></script>
 </body>
 </html>

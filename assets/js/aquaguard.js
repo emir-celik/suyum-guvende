@@ -155,21 +155,36 @@
     },
   };
 
-  // Manisa MASKİ resmi 3 kademeli mesken tarife sınırları (0–12 m³, 13–22 m³, 23+ m³)
-  function calculateMaskiBill(monthlyLitres) {
+  // Merkezi TarifeAyar (veya henüz girilmediyse önizleme referansı) + resmi 2026 vergi/ÇTV kuralları
+  function calculateMaskiBill(monthlyLitres, activeTariff = null) {
     const m3 = monthlyLitres / 1000;
-    const tier1M3 = Math.min(12, m3);
-    const tier2M3 = Math.max(0, Math.min(22, m3) - 12);
-    const tier3M3 = Math.max(0, m3 - 22);
-    const waterCost = tier1M3 * 28.5 + tier2M3 * 42.8 + tier3M3 * 64.0;
-    const wasteWaterCost = waterCost * 0.30; // %30 atıksu bedeli
-    const ctvAndVat = (waterCost + wasteWaterCost) * 0.10 + m3 * 1.8;
-    const total = waterCost + wasteWaterCost + ctvAndVat;
+    const lim1 = Number(activeTariff?.Kademe1Sinir) || 12;
+    const lim2 = Number(activeTariff?.Kademe2Sinir) || 22;
+    const hasOfficialPrice = activeTariff && (Number(activeTariff.Kademe1Fiyat) > 0 || Number(activeTariff.Kademe2Fiyat) > 0);
+    const p1 = hasOfficialPrice ? Number(activeTariff.Kademe1Fiyat) : 28.5;
+    const p2 = hasOfficialPrice ? Number(activeTariff.Kademe2Fiyat) : 42.8;
+    const p3 = hasOfficialPrice ? Number(activeTariff.Kademe3Fiyat) : 64.0;
+    const atiksuRate = activeTariff ? Number(activeTariff.AtiksuOrani ?? 0.50) : 0.50;
+    const ctvUnit = activeTariff ? Number(activeTariff.CtvBirim ?? 4.00) : 4.00; // GİB 2026 Seri No 59: 4,00 TL/m³
+    const suKdvRate = activeTariff ? Number(activeTariff.SuKdvOrani ?? 0.01) : 0.01; // Konut Su KDV %1
+    const atiksuKdvRate = activeTariff ? Number(activeTariff.AtiksuKdvOrani ?? 0.10) : 0.10; // Atıksu KDV %10
+
+    const tier1M3 = Math.min(lim1, m3);
+    const tier2M3 = Math.max(0, Math.min(lim2, m3) - lim1);
+    const tier3M3 = Math.max(0, m3 - lim2);
+    const waterCost = tier1M3 * p1 + tier2M3 * p2 + tier3M3 * p3;
+    const wasteWaterCost = waterCost * atiksuRate;
+    const ctvCost = m3 * ctvUnit;
+    const vatCost = waterCost * suKdvRate + wasteWaterCost * atiksuKdvRate;
+    const total = waterCost + wasteWaterCost + ctvCost + vatCost;
     return {
       m3,
-      tierLabel: m3 > 22 ? '3. Kademe (23+ m³)' : m3 > 12 ? '2. Kademe (13–22 m³)' : '1. Kademe (0–12 m³)',
+      hasOfficialPrice,
+      tierLabel: m3 > lim2 ? `3. Kademe (${lim2}+ m³)` : m3 > lim1 ? `2. Kademe (${lim1}–${lim2} m³)` : `1. Kademe (0–${lim1} m³)`,
       waterCost: Math.round(waterCost),
       wasteWaterCost: Math.round(wasteWaterCost),
+      ctvCost: Math.round(ctvCost),
+      vatCost: Math.round(vatCost),
       totalTL: Math.round(total * 100) / 100,
     };
   }
@@ -281,6 +296,139 @@
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   }
 
+  function formatIsoTime(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return String(isoStr).slice(11, 19) || String(isoStr);
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  }
+
+  const ELDER_CONTACTS = [
+    {
+      id: 'ayse',
+      name: 'Ayşe Demir',
+      relation: '1. Derece Yakın (Kızı)',
+      phone: '+90 532 418 48 12',
+      maskedPhone: '+90 532 ••• 48 12',
+      email: '',
+      defaultChannels: ['sms', 'push'],
+    },
+    {
+      id: 'mehmet',
+      name: 'Mehmet Demir',
+      relation: '1. Derece Yakın (Oğlu)',
+      phone: '+90 535 604 19 64',
+      maskedPhone: '+90 535 ••• 19 64',
+      email: '',
+      defaultChannels: ['sms', 'push'],
+    },
+    {
+      id: 'custom',
+      name: '',
+      relation: 'Onaylı Yakın / Komşu',
+      phone: '',
+      maskedPhone: '',
+      email: '',
+      defaultChannels: ['sms', 'email'],
+    },
+  ];
+
+  const CHANNEL_META = {
+    sms: { label: 'SMS', desc: 'Anlık kısa mesaj', icon: 'message-square' },
+    push: { label: 'Mobil Push', desc: 'Sesli uygulama uyarısı', icon: 'smartphone' },
+    email: { label: 'E-posta', desc: 'Detaylı durum özeti', icon: 'mail' },
+    ivr: { label: 'Sesli Arama', desc: 'Otomatik sesli hatırlatma', icon: 'phone-call' },
+  };
+
+  function getElderTemplate(ed, valveClosed) {
+    const valveNote = valveClosed ? 'Akıllı vana şu an güvenlik modunda kapalı.' : 'Akıllı vana şu an açık konumda.';
+    if (ed.status === 'healthy') {
+      return {
+        priority: 'bilgi',
+        priorityLabel: 'Rutin Bilgi',
+        scenarioTitle: 'Günlük Rutin Normal — Bilgilendirme',
+        defaultMessage: `${ed.elderName} (${ed.address}) için bugünkü sabah su kullanımı normal aralıkta gerçekleşti (son hareket: ${ed.lastActivityTime}, toplam ${ed.todayLitres} L). Herhangi bir risk bulunmuyor.`,
+        quickChips: [
+          'Bilgi amaçlı günlük rutin özetidir.',
+          'Akşam tekrar kontrol edeceğim.',
+        ],
+        valveSuggestion: valveNote,
+      };
+    }
+    if (ed.status === 'continuous_leak') {
+      return {
+        priority: 'uyari',
+        priorityLabel: 'Uyarı',
+        scenarioTitle: 'Gece Kesintisiz Akış — Açık Musluk Şüphesi',
+        defaultMessage: `${ed.elderName} (${ed.address}) hanesinde gece 03:10'dan beri banyo hattında kesintisiz (~40 L/saat) su akışı tespit edildi. Açık kalmış musluk ihtimaline karşı arayıp kontrol etmeniz önerilir.`,
+        quickChips: [
+          'Banyo musluğunu kontrol ettirir misin?',
+          'Onaylarsan akıllı vanayı uzaktan kapatabilirim.',
+          'Su baskını riski olmadan teyit edelim.',
+        ],
+        valveSuggestion: valveClosed
+          ? 'Akıllı vana önlem olarak kapatıldı; kontrol sonrası tekrar açılabilir.'
+          : 'Gerekirse SuyumGüvende üzerinden akıllı vana uzaktan kapatılabilir.',
+      };
+    }
+    return {
+      priority: 'acil',
+      priorityLabel: 'Acil Durum',
+      scenarioTitle: `${ed.inactivityHours} Saattir Su Hareketi Yok — Kontrol Gerekli`,
+      defaultMessage: `${ed.elderName} (${ed.address}) hanesinde ${ed.inactivityHours} saattir (${ed.lastActivityTime}) su hareketi algılanmadı. Beklenen sabah rutini görülmediği için acil olarak telefonla ulaşıp durumunu teyit etmeniz önerilir.`,
+      quickChips: [
+        'Lütfen hemen arayıp iyi olduğunu teyit eder misin?',
+        'Ulaşamazsan adrese geçebilir misin?',
+        'Yanıt alamazsak 112 / Sosyal Destek kaydı açacağım.',
+      ],
+      valveSuggestion: valveNote,
+    };
+  }
+
+  function showToast(title, detail = '', tone = 'ok') {
+    let stack = document.getElementById('ag-toast-stack');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.id = 'ag-toast-stack';
+      stack.className = 'ag-toast-stack';
+      stack.setAttribute('aria-live', 'polite');
+      document.body.appendChild(stack);
+    }
+
+    const toneMap = {
+      ok: { cls: 'border-ok-line bg-surface text-ink', iconCls: 'bg-ok-soft text-ok border-ok-line', icon: 'check-circle-2' },
+      warn: { cls: 'border-warn-line bg-surface text-ink', iconCls: 'bg-warn-soft text-warn border-warn-line', icon: 'alert-triangle' },
+      bad: { cls: 'border-bad-line bg-surface text-ink', iconCls: 'bg-bad-soft text-bad border-bad-line', icon: 'alert-octagon' },
+      info: { cls: 'border-accent-line bg-surface text-ink', iconCls: 'bg-accent-soft text-accent border-accent-line', icon: 'bell-ring' },
+    };
+    const t = toneMap[tone] || toneMap.ok;
+
+    const el = document.createElement('div');
+    el.className = `ag-toast rounded-2xl border shadow-float p-3.5 flex items-start gap-3 ${t.cls}`;
+    el.innerHTML = `
+      <div class="flex h-8 w-8 items-center justify-center rounded-xl border shrink-0 ${t.iconCls}">
+        <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-bold text-ink leading-snug">${esc(title)}</div>
+        ${detail ? `<div class="text-[11px] text-ink-2 mt-0.5 leading-relaxed">${esc(detail)}</div>` : ''}
+      </div>
+      <button type="button" class="ag-toast-close p-1 rounded-lg text-ink-3 hover:text-ink hover:bg-muted cursor-pointer shrink-0" aria-label="Kapat">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    `;
+    stack.appendChild(el);
+    refreshIcons(el);
+
+    const dismiss = () => {
+      if (!el.parentNode) return;
+      el.classList.add('ag-toast-out');
+      setTimeout(() => el.remove(), 220);
+    };
+    el.querySelector('.ag-toast-close')?.addEventListener('click', dismiss);
+    setTimeout(dismiss, 5200);
+  }
+
   function renderAquaGuard(container, ctx) {
     const baseHousehold = ctx.household || {};
     const haneNo = baseHousehold.subscriberNo || 'ÖRNEK-0001';
@@ -311,7 +459,36 @@
       elderData: getElderScenario('inactivity_alarm'),
       elderValveClosed: false,
       elderActionLog: [],
+      elderNotifications: [],
+      elderNotificationsLoaded: false,
+      elderShowAllNotifs: false,
+      elderNotifyCooldownUntil: 0,
+      elder112SentForScenario: null,
+      elderKvkkConsent: true,
+
+      // Merkezi TarifeAyar (Mesken)
+      meskenTariff: (ctx.tariffs || []).find((t) => t.AboneGrubu === 'mesken') || null,
     };
+
+    let cooldownInterval = null;
+
+    function fetchElderNotifications() {
+      const subNo = state.elderData?.subscriberNo || '45-YUN-002109';
+      apiFetch(`/elder-notifications?subscriberNo=${encodeURIComponent(subNo)}`)
+        .then((res) => {
+          if (res && Array.isArray(res.notifications)) {
+            state.elderNotifications = res.notifications;
+          }
+          state.elderNotificationsLoaded = true;
+          renderElderTrackerOnly();
+        })
+        .catch(() => {
+          state.elderNotificationsLoaded = true;
+          renderElderTrackerOnly();
+        });
+    }
+
+    fetchElderNotifications();
 
     function fetchNightData() {
       Promise.all([
@@ -465,9 +642,9 @@
               <div>
                 <div class="flex flex-wrap items-center gap-2">
                   <h2 class="text-lg font-semibold text-ink tracking-tight">AquaGuard — Akıllı Sayaç &amp; İç Tesisat Koruması</h2>
-                  <span class="inline-flex items-center gap-1 rounded-full border border-ok-line bg-ok-soft px-2.5 py-0.5 text-[11px] font-semibold text-ok">
-                    <span class="h-1.5 w-1.5 rounded-full bg-ok-solid animate-pulse"></span>
-                    AMI LoRaWAN Çevrimiçi
+                  <span class="inline-flex items-center gap-1 rounded-full border border-warn-line bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">
+                    <span class="h-1.5 w-1.5 rounded-full bg-warn-solid"></span>
+                    Pilot Simülasyon Modu
                   </span>
                 </div>
                 <p class="text-xs text-ink-3 mt-1">
@@ -506,6 +683,8 @@
         renderRecentReadingsOnly();
         initHomeChart();
       } else {
+        renderElderTrackerOnly();
+        updateNotifyButtonState();
         initElderChart();
       }
     }
@@ -517,13 +696,14 @@
       const pressureBar = state.valveClosed ? 0.0 : scen.pressureBar;
       const mnfLph = state.valveClosed ? 0.0 : scen.mnfLph;
 
-      const bill = calculateMaskiBill(state.valveClosed ? Math.max(0, scen.monthlyTotalLitres - scen.todayLitres) : scen.monthlyTotalLitres);
-      const lastBill = calculateMaskiBill(scen.lastMonthTotalLitres);
+      const bill = calculateMaskiBill(state.valveClosed ? Math.max(0, scen.monthlyTotalLitres - scen.todayLitres) : scen.monthlyTotalLitres, state.meskenTariff);
+      const lastBill = calculateMaskiBill(scen.lastMonthTotalLitres, state.meskenTariff);
       const monthDeltaPct = scen.lastMonthTotalLitres > 0
         ? Math.round(((scen.monthlyTotalLitres - scen.lastMonthTotalLitres) / scen.lastMonthTotalLitres) * 100)
         : 0;
+      const baseNoLeakBill = calculateMaskiBill(Math.max(0, scen.monthlyTotalLitres - scen.leakLossLitresPerDay * 30), state.meskenTariff);
       const extraLeakCostTL = !state.valveClosed && scen.leakLossLitresPerDay > 0
-        ? Math.round(((scen.leakLossLitresPerDay * 30) / 1000) * 44.2 * 1.35)
+        ? Math.max(0, Math.round(bill.totalTL - baseNoLeakBill.totalTL))
         : 0;
 
       const lab = computeLab(scen);
@@ -885,6 +1065,15 @@
             </div>
           </div>
 
+          <!-- 6698 Sayılı KVKK Açık Rıza & Mahremiyet Güvencesi -->
+          <div class="rounded-xl border border-accent-line bg-accent-soft p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="shield-check" class="w-4 h-4 text-accent shrink-0"></i>
+              <span><strong>6698 Sayılı KVKK Uyumu:</strong> Yalnızca abone ve 1. derece yakının açık rızasıyla çalışır; ses/görüntü alınmaz, tüketim verisi üçüncü kişilerle paylaşılmaz.</span>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-surface border border-line text-[11px] font-semibold text-ok shrink-0">Açık Rıza Onaylı (Pilot)</span>
+          </div>
+
           <!-- Durum Banner + Müdahale Butonları -->
           <div class="rounded-xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${statusCfg.bannerCls}">
             <div>
@@ -892,27 +1081,29 @@
               <p class="text-xs text-ink-2 mt-1">${esc(statusCfg.desc)}</p>
             </div>
             <div class="flex flex-wrap items-center gap-2 shrink-0">
-              <button type="button" id="ag-elder-notify" class="px-3 py-2 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:bg-muted cursor-pointer">
-                ${ed.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Bildirim Gönder'}
+              <button type="button" id="ag-elder-notify"
+                class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-accent-solid hover:opacity-95 text-white text-xs font-bold shadow-sm transition-all cursor-pointer">
+                <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
+                <span id="ag-elder-notify-label">${ed.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Bildirim Gönder'}</span>
               </button>
               ${ed.status !== 'healthy' || state.elderValveClosed ? `
-                <button type="button" id="ag-elder-valve" class="px-3 py-2 rounded-lg text-xs font-bold text-white cursor-pointer ${state.elderValveClosed ? 'bg-ok-solid' : 'bg-warn-solid'}">
-                  ${state.elderValveClosed ? 'Vanayı Aç' : 'Vanayı Kapat'}
+                <button type="button" id="ag-elder-valve" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white shadow-sm hover:opacity-95 transition-all cursor-pointer ${state.elderValveClosed ? 'bg-ok-solid' : 'bg-warn-solid'}">
+                  <i data-lucide="power" class="w-3.5 h-3.5"></i>
+                  <span>${state.elderValveClosed ? 'Vanayı Aç' : 'Vanayı Kapat'}</span>
                 </button>
               ` : ''}
               ${ed.status === 'inactivity_alarm' ? `
-                <button type="button" id="ag-elder-112" class="px-3 py-2 rounded-lg bg-bad-solid text-white text-xs font-bold cursor-pointer">
-                  Sosyal Destek / 112 Kaydı
+                <button type="button" id="ag-elder-112" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white shadow-sm transition-all cursor-pointer ${state.elder112SentForScenario === ed.status ? 'bg-surface border border-bad-line !text-bad' : 'bg-bad-solid hover:opacity-95'}">
+                  <i data-lucide="${state.elder112SentForScenario === ed.status ? 'check-circle-2' : 'siren'}" class="w-3.5 h-3.5"></i>
+                  <span>${state.elder112SentForScenario === ed.status ? '112 / Destek Kaydı Aktif' : 'Sosyal Destek / 112 Kaydı'}</span>
                 </button>
               ` : ''}
             </div>
           </div>
 
-          ${state.elderActionLog.length ? `
-            <div class="rounded-xl border border-accent-line bg-accent-soft p-3 text-xs text-ink-2 space-y-1">
-              ${state.elderActionLog.slice(-3).reverse().map((l) => `<div>• <strong>${esc(l.time)}</strong> — ${esc(l.text)}</div>`).join('')}
-            </div>
-          ` : ''}
+          <!-- Bildirim & Geri Bildirim Takip Paneli -->
+          <div id="ag-elder-tracker"></div>
+          <div id="ag-elder-modal-root"></div>
 
           <!-- Grafik & Oda Kırılımı -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1147,18 +1338,823 @@
       };
 
       document.getElementById('ag-elder-notify')?.addEventListener('click', () => {
-        state.elderActionLog.push({ time: logTime(), text: '1. Derece yakın (Ayşe Demir) telefonuna SMS/Push durum bildirimi gönderildi.' });
-        draw();
+        openElderNotifyModal();
       });
+
       document.getElementById('ag-elder-valve')?.addEventListener('click', () => {
         state.elderValveClosed = !state.elderValveClosed;
-        state.elderActionLog.push({ time: logTime(), text: state.elderValveClosed ? 'Akıllı vana uzaktan güvenlik modunda kapatıldı.' : 'Akıllı vana tekrar açıldı.' });
+        const msg = state.elderValveClosed
+          ? 'Akıllı vana uzaktan güvenlik modunda kapatıldı (hatta sıfır akış doğrulandı).'
+          : 'Akıllı vana tekrar açıldı; normal su akışı sağlandı.';
+        state.elderActionLog.push({
+          time: logTime(),
+          type: 'valve',
+          tone: state.elderValveClosed ? 'warn' : 'ok',
+          text: msg,
+        });
+        showToast(
+          state.elderValveClosed ? 'Akıllı Vana Kapatıldı' : 'Akıllı Vana Açıldı',
+          msg,
+          state.elderValveClosed ? 'warn' : 'ok'
+        );
         draw();
       });
+
       document.getElementById('ag-elder-112')?.addEventListener('click', () => {
-        state.elderActionLog.push({ time: logTime(), text: 'Belediye Sosyal Destek & 112 bilgilendirme kaydı oluşturuldu.' });
+        if (state.elder112SentForScenario === state.elderData.status) {
+          showToast('Kayıt Zaten Oluşturuldu', 'Bu alarm için Belediye Sosyal Destek / 112 bilgilendirme kaydı zaten aktif.', 'info');
+          return;
+        }
+        state.elder112SentForScenario = state.elderData.status;
+        const refCode = `SD-${String(Date.now()).slice(-4)}`;
+        const msg = `Belediye Sosyal Destek & 112 bilgilendirme kaydı oluşturuldu (Takip No: #${refCode}).`;
+        state.elderActionLog.push({
+          time: logTime(),
+          type: 'emergency',
+          tone: 'bad',
+          text: msg,
+        });
+        showToast('Sosyal Destek / 112 Kaydı Açıldı', `Takip No: #${refCode} · Konum ve son akış özeti iletildi.`, 'bad');
         draw();
       });
+    }
+
+    function getCooldownRemainingSec() {
+      return Math.max(0, Math.ceil((state.elderNotifyCooldownUntil - Date.now()) / 1000));
+    }
+
+    function ensureCooldownTicker() {
+      if (cooldownInterval) clearInterval(cooldownInterval);
+      if (getCooldownRemainingSec() <= 0) return;
+      cooldownInterval = setInterval(() => {
+        if (!document.body.contains(container)) {
+          clearInterval(cooldownInterval);
+          cooldownInterval = null;
+          return;
+        }
+        updateNotifyButtonState();
+        if (getCooldownRemainingSec() <= 0) {
+          clearInterval(cooldownInterval);
+          cooldownInterval = null;
+        }
+      }, 1000);
+    }
+
+    function updateNotifyButtonState() {
+      const btn = document.getElementById('ag-elder-notify');
+      const lbl = document.getElementById('ag-elder-notify-label');
+      if (!btn || !lbl) return;
+      const rem = getCooldownRemainingSec();
+      const baseLabel = state.elderData.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Bildirim Gönder';
+      if (rem > 0) {
+        lbl.textContent = `Bildirim İletildi (${rem}s)`;
+        btn.classList.remove('bg-accent-solid');
+        btn.classList.add('bg-ok-solid');
+      } else {
+        lbl.textContent = baseLabel;
+        btn.classList.remove('bg-ok-solid');
+        btn.classList.add('bg-accent-solid');
+      }
+    }
+
+    function scheduleDeliveryLifecycle(notifId, recipientName) {
+      // 1. Aşama: 1.2s sonra 'iletildi'
+      setTimeout(() => {
+        if (!document.body.contains(container)) return;
+        const item = state.elderNotifications.find((n) => n.id === notifId);
+        if (!item || item.deliveryStatus !== 'gonderildi') return;
+        item.deliveryStatus = 'iletildi';
+        renderElderTrackerOnly();
+        apiFetch(`/elder-notifications/${notifId}/feedback`, {
+          method: 'PATCH',
+          body: JSON.stringify({ deliveryStatus: 'iletildi' }),
+        }).catch(() => {});
+      }, 1200);
+
+      // 2. Aşama: 3.4s sonra 'goruldu'
+      setTimeout(() => {
+        if (!document.body.contains(container)) return;
+        const item = state.elderNotifications.find((n) => n.id === notifId);
+        if (!item || (item.deliveryStatus !== 'iletildi' && item.deliveryStatus !== 'gonderildi')) return;
+        item.deliveryStatus = 'goruldu';
+        renderElderTrackerOnly();
+        showToast(
+          'Bildirim Görüldü',
+          `${recipientName} bildirimi açtı. Geri bildirimi bekleniyor.`,
+          'info'
+        );
+        apiFetch(`/elder-notifications/${notifId}/feedback`, {
+          method: 'PATCH',
+          body: JSON.stringify({ deliveryStatus: 'goruldu' }),
+        }).catch(() => {});
+      }, 3400);
+    }
+
+    async function handleRelativeReply(notifId, replyCode) {
+      const item = state.elderNotifications.find((n) => n.id === notifId);
+      if (!item) return;
+
+      const replyPresets = {
+        aradim_iyi: item.scenario === 'continuous_leak'
+          ? 'Annemi aradım, banyo musluğu hafif açık kalmış. Hemen kapattı, evin durumu iyi.'
+          : item.scenario === 'healthy'
+            ? 'Teşekkürler, bilgilendirmeyi aldım. Sabah konuşmuştuk, her şey yolunda.'
+            : 'Annemle telefonla görüştüm; bugün erken saatte komşudaymış, sağlığı gayet iyi.',
+        adrese_gidiyorum: 'Telefona henüz ulaşamadım, 15 dakika içinde eve geçip bizzat kontrol edeceğim.',
+        acil_destek: 'Şu an ulaşamıyorum ve uzaktayım. Lütfen akıllı vanayı kapatın, komşu/sosyal destek kontrolü başlatılsın.',
+      };
+      const replyText = replyPresets[replyCode] || 'Bildirim alındı, kontrol ediyorum.';
+
+      item.deliveryStatus = 'yanitlandi';
+      item.replyCode = replyCode;
+      item.replyText = replyText;
+      item.replyAt = new Date().toISOString();
+      renderElderTrackerOnly();
+
+      const tone = replyCode === 'aradim_iyi' ? 'ok' : replyCode === 'adrese_gidiyorum' ? 'warn' : 'bad';
+      showToast(
+        `${item.recipientName} Geri Bildirim Gönderdi`,
+        replyText,
+        tone
+      );
+
+      try {
+        await apiFetch(`/elder-notifications/${notifId}/feedback`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            deliveryStatus: 'yanitlandi',
+            replyCode,
+            replyText,
+          }),
+        });
+      } catch {}
+    }
+
+    function renderElderTrackerOnly() {
+      const el = document.getElementById('ag-elder-tracker');
+      if (!el) return;
+
+      const notifs = state.elderNotifications || [];
+      const actions = state.elderActionLog || [];
+
+      if (!notifs.length && !actions.length) {
+        el.innerHTML = `
+          <div class="rounded-xl border border-dashed border-line bg-surface-2/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-ink-3">
+            <div class="flex items-center gap-2.5">
+              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-surface border border-line text-accent shrink-0">
+                <i data-lucide="inbox" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <strong class="text-ink block">Henüz Yakın Bildirimi Gönderilmedi</strong>
+                <span>"Yakınına Bildirim Gönder" ile alıcı, kanal (SMS/Push/E-posta) ve mesajı seçerek bildirim iletebilir, teslimat ve yanıt durumunu buradan izleyebilirsiniz.</span>
+              </div>
+            </div>
+          </div>
+        `;
+        refreshIcons(el);
+        return;
+      }
+
+      const visibleNotifs = state.elderShowAllNotifs ? notifs : notifs.slice(0, 3);
+      const stepIndex = (st) => (st === 'yanitlandi' ? 4 : st === 'goruldu' ? 3 : st === 'iletildi' ? 2 : 1);
+
+      const priorityBadge = (p) => {
+        if (p === 'acil') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-bad-soft text-bad border border-bad-line">ACİL</span>';
+        if (p === 'uyari') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-warn-soft text-warn border border-warn-line">UYARI</span>';
+        return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-ok-soft text-ok border border-ok-line">BİLGİ</span>';
+      };
+
+      const renderChannelPill = (ch, emailStatus) => {
+        const meta = CHANNEL_META[ch] || { label: ch.toUpperCase(), icon: 'send' };
+        let extra = '';
+        if (ch === 'email') {
+          if (emailStatus === 'smtp_gonderildi') extra = ' · SMTP ✓';
+          else if (emailStatus === 'hata') extra = ' · SMTP Hatası';
+          else extra = ' · Pilot';
+        }
+        return `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-line text-[10px] font-semibold text-ink-2">
+            <i data-lucide="${meta.icon}" class="w-3 h-3 text-accent"></i>
+            ${esc(meta.label)}${extra}
+          </span>
+        `;
+      };
+
+      const renderReplyCard = (n) => {
+        if (n.deliveryStatus === 'yanitlandi' && n.replyText) {
+          const isGood = n.replyCode === 'aradim_iyi';
+          const isUrgent = n.replyCode === 'acil_destek';
+          const boxCls = isGood
+            ? 'bg-ok-soft border-ok-line'
+            : isUrgent
+              ? 'bg-bad-soft border-bad-line'
+              : 'bg-warn-soft border-warn-line';
+          const titleCls = isGood ? 'text-ok' : isUrgent ? 'text-bad' : 'text-warn';
+          const icon = isGood ? 'check-circle-2' : isUrgent ? 'alert-octagon' : 'clock';
+          const badgeLbl = isGood ? 'Durum Teyit Edildi' : isUrgent ? 'Acil Müdahale İstendi' : 'Kontrole Gidiliyor';
+
+          return `
+            <div class="rounded-xl border p-3 ${boxCls} space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 text-xs font-bold ${titleCls}">
+                  <i data-lucide="${icon}" class="w-4 h-4 shrink-0"></i>
+                  <span>Yakın Geri Bildirimi — ${esc(n.recipientName)} (${badgeLbl})</span>
+                </div>
+                <span class="text-[11px] font-mono text-ink-3">${esc(formatIsoTime(n.replyAt))}</span>
+              </div>
+              <p class="text-xs text-ink leading-relaxed">“${esc(n.replyText)}”</p>
+              ${isUrgent && !state.elderValveClosed ? `
+                <div class="pt-1">
+                  <button type="button" data-ag-quick-close-valve="1"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bad-solid text-white text-[11px] font-bold cursor-pointer hover:opacity-95">
+                    <i data-lucide="power" class="w-3.5 h-3.5"></i>
+                    <span>Akıllı Vanayı Şimdi Kapat</span>
+                  </button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }
+
+        const waitText = n.deliveryStatus === 'goruldu'
+          ? `${n.recipientName} bildirimi görüntüledi — geri bildirim bekleniyor…`
+          : n.deliveryStatus === 'iletildi'
+            ? `${n.recipientName} cihazına iletildi — açılması bekleniyor…`
+            : 'Bildirim kanallarına aktarılıyor…';
+
+        return `
+          <div class="rounded-xl border border-line bg-surface p-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 text-[11px] text-ink-2">
+              <span class="inline-flex items-center gap-2 font-medium">
+                <span class="h-2 w-2 rounded-full bg-accent-solid animate-pulse"></span>
+                ${esc(waitText)}
+              </span>
+              <span class="text-[10px] text-ink-3">Canlı Takip</span>
+            </div>
+            <div class="pt-2 border-t border-line flex flex-wrap items-center gap-1.5">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-3 mr-1">Yakın Yanıtını Test Et:</span>
+              <button type="button" data-ag-reply-id="${n.id}" data-ag-reply-code="aradim_iyi"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-ok-line bg-ok-soft text-ok text-[11px] font-semibold hover:opacity-90 cursor-pointer">
+                <i data-lucide="check" class="w-3 h-3"></i> Aradım, Durumu İyi
+              </button>
+              <button type="button" data-ag-reply-id="${n.id}" data-ag-reply-code="adrese_gidiyorum"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-warn-line bg-warn-soft text-warn text-[11px] font-semibold hover:opacity-90 cursor-pointer">
+                <i data-lucide="navigation" class="w-3 h-3"></i> Adrese Gidiyorum
+              </button>
+              <button type="button" data-ag-reply-id="${n.id}" data-ag-reply-code="acil_destek"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-bad-line bg-bad-soft text-bad text-[11px] font-semibold hover:opacity-90 cursor-pointer">
+                <i data-lucide="shield-alert" class="w-3 h-3"></i> Ulaşamadım — Destek / Vana Kapat
+              </button>
+            </div>
+          </div>
+        `;
+      };
+
+      const STEPS = ['Gönderildi', 'İletildi', 'Görüldü', 'Yanıtlandı'];
+
+      el.innerHTML = `
+        <div class="card p-5 rounded-xl border border-line space-y-4 animate-fade-in">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent border border-accent-line">
+                <i data-lucide="bell-ring" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h4 class="text-sm font-bold text-ink">Yakın Bildirimleri &amp; Geri Bildirim Takibi</h4>
+                <p class="text-[11px] text-ink-3">Gönderilen bildirimlerin teslimat aşamalarını ve yakınınızın yanıtlarını anlık izleyin.</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full bg-surface-2 border border-line text-[11px] font-semibold text-ink-2">
+                ${notifs.length} bildirim
+              </span>
+              ${notifs.length > 3 ? `
+                <button type="button" id="ag-toggle-all-notifs" class="text-xs font-semibold text-accent hover:underline cursor-pointer">
+                  ${state.elderShowAllNotifs ? 'Daha Az Göster' : `Tümünü Gör (${notifs.length})`}
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          ${visibleNotifs.length ? `
+            <div class="space-y-3">
+              ${visibleNotifs.map((n) => {
+                const curStep = stepIndex(n.deliveryStatus);
+                return `
+                  <div class="rounded-xl border border-line bg-surface-2 p-4 space-y-3">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                      <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="font-mono text-[11px] font-bold text-accent">#${esc(n.code)}</span>
+                          ${priorityBadge(n.priority)}
+                          <strong class="text-xs text-ink">${esc(n.recipientName)}</strong>
+                          <span class="text-[11px] text-ink-3">(${esc(n.recipientRelation)})</span>
+                          ${n.recipientPhone ? `<span class="text-[11px] font-mono text-ink-3">· ${esc(n.recipientPhone)}</span>` : ''}
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          ${(n.channels || []).map((ch) => renderChannelPill(ch, n.emailStatus)).join('')}
+                          ${n.recipientEmail ? `<span class="text-[10px] text-ink-3 font-mono">${esc(n.recipientEmail)}</span>` : ''}
+                        </div>
+                      </div>
+                      <span class="text-[11px] font-mono text-ink-3 shrink-0">${esc(formatIsoTime(n.createdAt))}</span>
+                    </div>
+
+                    <p class="text-xs text-ink-2 leading-relaxed rounded-lg bg-surface border border-line px-3 py-2">
+                      ${esc(n.message)}
+                    </p>
+
+                    <!-- 4 Aşamalı İletim Çubuğu -->
+                    <div class="grid grid-cols-4 gap-1.5">
+                      ${STEPS.map((stLabel, idx) => {
+                        const done = (idx + 1) <= curStep;
+                        const active = (idx + 1) === curStep;
+                        return `
+                          <div class="space-y-1">
+                            <div class="h-1.5 rounded-full transition-all duration-300 ${
+                              done ? (curStep === 4 ? 'bg-ok-solid' : 'bg-accent-solid') : 'bg-muted'
+                            }"></div>
+                            <div class="flex items-center gap-1 text-[10px] font-semibold ${
+                              done ? (curStep === 4 ? 'text-ok' : 'text-accent') : 'text-ink-3'
+                            }">
+                              <span>${idx + 1}. ${stLabel}</span>
+                              ${active && curStep < 4 ? '<span class="h-1.5 w-1.5 rounded-full bg-accent-solid animate-pulse"></span>' : ''}
+                            </div>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+
+                    ${renderReplyCard(n)}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
+
+          ${actions.length ? `
+            <div class="pt-3 border-t border-line space-y-1.5">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-ink-3">Diğer Müdahale Kayıtları</div>
+              <div class="space-y-1.5">
+                ${actions.slice(-4).reverse().map((a) => {
+                  const icon = a.type === 'valve' ? 'power' : 'siren';
+                  const toneCls = a.tone === 'bad'
+                    ? 'border-bad-line bg-bad-soft text-bad'
+                    : a.tone === 'warn'
+                      ? 'border-warn-line bg-warn-soft text-warn'
+                      : 'border-ok-line bg-ok-soft text-ok';
+                  return `
+                    <div class="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${toneCls}">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="${icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                        <span class="text-ink truncate">${esc(a.text)}</span>
+                      </div>
+                      <span class="font-mono text-[11px] text-ink-3 shrink-0">${esc(a.time)}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      refreshIcons(el);
+
+      el.querySelector('#ag-toggle-all-notifs')?.addEventListener('click', () => {
+        state.elderShowAllNotifs = !state.elderShowAllNotifs;
+        renderElderTrackerOnly();
+      });
+
+      el.querySelectorAll('[data-ag-reply-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nid = parseInt(btn.getAttribute('data-ag-reply-id'), 10);
+          const code = btn.getAttribute('data-ag-reply-code');
+          handleRelativeReply(nid, code);
+        });
+      });
+
+      el.querySelectorAll('[data-ag-quick-close-valve]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.elderValveClosed) return;
+          state.elderValveClosed = true;
+          const d = new Date();
+          const t = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+          const msg = 'Yakın talebi üzerine akıllı vana uzaktan kapatıldı.';
+          state.elderActionLog.push({ time: t, type: 'valve', tone: 'warn', text: msg });
+          showToast('Akıllı Vana Kapatıldı', msg, 'warn');
+          draw();
+        });
+      });
+    }
+
+    function openElderNotifyModal() {
+      const modalRoot = document.getElementById('ag-elder-modal-root');
+      if (!modalRoot) return;
+
+      const ed = state.elderData;
+      const tpl = getElderTemplate(ed, state.elderValveClosed);
+
+      const mState = {
+        contactId: 'ayse',
+        customName: '',
+        customRelation: '1. Derece Yakın / Komşu',
+        customPhone: '+90 5',
+        email: '',
+        channels: ed.status === 'inactivity_alarm' ? ['sms', 'push', 'ivr'] : ['sms', 'push'],
+        message: tpl.defaultMessage,
+        includeValveInfo: true,
+        submitting: false,
+        error: '',
+      };
+
+      const getActiveContact = () => {
+        if (mState.contactId === 'custom') {
+          return {
+            name: mState.customName.trim(),
+            relation: mState.customRelation.trim() || 'Onaylı Yakın',
+            phone: mState.customPhone.trim(),
+            maskedPhone: mState.customPhone.trim() || 'Telefon girilmedi',
+          };
+        }
+        return ELDER_CONTACTS.find((c) => c.id === mState.contactId) || ELDER_CONTACTS[0];
+      };
+
+      const buildFinalMessage = () => {
+        const base = mState.message.trim();
+        if (!mState.includeValveInfo) return base;
+        return base ? `${base}\n(${tpl.valveSuggestion})` : tpl.valveSuggestion;
+      };
+
+      const closeModal = () => {
+        document.removeEventListener('keydown', onEsc);
+        modalRoot.innerHTML = '';
+      };
+
+      const onEsc = (ev) => {
+        if (ev.key === 'Escape' && !mState.submitting) closeModal();
+      };
+      document.addEventListener('keydown', onEsc);
+
+      function updateLivePreview() {
+        const contact = getActiveContact();
+        const prevRecipient = modalRoot.querySelector('#ag-nm-prev-rec');
+        const prevBody = modalRoot.querySelector('#ag-nm-prev-body');
+        const prevChs = modalRoot.querySelector('#ag-nm-prev-chs');
+        if (prevRecipient) {
+          prevRecipient.textContent = `${contact.name || 'Alıcı Adı'} · ${contact.maskedPhone || contact.phone || ''}`;
+        }
+        if (prevBody) {
+          prevBody.textContent = buildFinalMessage() || 'Mesaj içeriği girin…';
+        }
+        if (prevChs) {
+          prevChs.innerHTML = mState.channels.length
+            ? mState.channels.map((c) => `<span class="px-1.5 py-0.5 rounded bg-surface-2 border border-line text-[10px] font-semibold text-ink-2">${esc(CHANNEL_META[c]?.label || c)}</span>`).join('')
+            : '<span class="text-[10px] text-bad">Kanal seçilmedi</span>';
+        }
+      }
+
+      function renderModal() {
+        const hdrCls = tpl.priority === 'acil'
+          ? 'bg-bad-soft border-bad-line text-bad'
+          : tpl.priority === 'uyari'
+            ? 'bg-warn-soft border-warn-line text-warn'
+            : 'bg-ok-soft border-ok-line text-ok';
+        const emailSelected = mState.channels.includes('email');
+        const cooldownRem = getCooldownRemainingSec();
+
+        modalRoot.innerHTML = `
+          <div id="ag-nm-backdrop" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+            <div class="w-full max-w-2xl rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden animate-fade-in my-auto">
+              <!-- Üst Başlık -->
+              <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 ${hdrCls}">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-surface border border-line shrink-0">
+                    <i data-lucide="bell-ring" class="w-5 h-5"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="text-sm sm:text-base font-bold text-ink">Yakına Durum Bildirimi Gönder</h3>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface border border-line">${esc(tpl.priorityLabel)}</span>
+                    </div>
+                    <p class="text-xs text-ink-2 truncate mt-0.5">${esc(ed.elderName)} (${ed.age}) · ${esc(tpl.scenarioTitle)}</p>
+                  </div>
+                </div>
+                <button type="button" id="ag-nm-close" class="p-2 rounded-xl bg-surface/80 hover:bg-surface border border-line text-ink-2 hover:text-ink cursor-pointer shrink-0" aria-label="Kapat">
+                  <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+              </div>
+
+              <!-- İçerik -->
+              <form id="ag-nm-form" class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+                ${mState.error ? `
+                  <div class="rounded-xl border border-bad-line bg-bad-soft px-3.5 py-2.5 text-xs text-bad flex items-center gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>${esc(mState.error)}</span>
+                  </div>
+                ` : ''}
+
+                ${cooldownRem > 0 ? `
+                  <div class="rounded-xl border border-warn-line bg-warn-soft px-3.5 py-2.5 text-xs text-warn flex items-center gap-2">
+                    <i data-lucide="clock" class="w-4 h-4 shrink-0"></i>
+                    <span>Aynı alıcıya az önce bildirim gönderildi (${cooldownRem} sn bekleme süresi aktif). Farklı bir alıcı seçebilir veya sürenin dolmasını bekleyebilirsiniz.</span>
+                  </div>
+                ` : ''}
+
+                <!-- 1. Alıcı Seçimi -->
+                <div class="space-y-2">
+                  <label class="block text-xs font-bold text-ink">1. KVKK Onaylı Alıcı Seçimi</label>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    ${ELDER_CONTACTS.map((c) => {
+                      const sel = mState.contactId === c.id;
+                      return `
+                        <button type="button" data-nm-contact="${c.id}"
+                          class="p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                            sel ? 'border-accent-line bg-accent-soft shadow-sm' : 'border-line bg-surface-2 hover:border-line-strong'
+                          }">
+                          <div class="flex items-center justify-between gap-1">
+                            <strong class="text-xs text-ink">${c.id === 'custom' ? 'Farklı Yakın Gir' : esc(c.name)}</strong>
+                            ${sel ? '<i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-accent shrink-0"></i>' : ''}
+                          </div>
+                          <div class="text-[11px] text-ink-3 mt-0.5">${esc(c.relation)}</div>
+                          <div class="text-[10px] font-mono text-ink-2 mt-1">${c.id === 'custom' ? 'Ad, tel & e-posta' : esc(c.maskedPhone)}</div>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  ${mState.contactId === 'custom' ? `
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                      <div>
+                        <label class="block text-[11px] font-semibold text-ink-2 mb-1">Ad Soyad *</label>
+                        <input id="ag-nm-cname" type="text" placeholder="Örn. Fatma Yılmaz" value="${esc(mState.customName)}"
+                          class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+                      </div>
+                      <div>
+                        <label class="block text-[11px] font-semibold text-ink-2 mb-1">Yakınlık</label>
+                        <input id="ag-nm-crel" type="text" placeholder="Örn. Komşu / Yeğeni" value="${esc(mState.customRelation)}"
+                          class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+                      </div>
+                      <div>
+                        <label class="block text-[11px] font-semibold text-ink-2 mb-1">Telefon</label>
+                        <input id="ag-nm-cphone" type="text" placeholder="+90 5xx xxx xx xx" value="${esc(mState.customPhone)}"
+                          class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+                      </div>
+                    </div>
+                  ` : ''}
+                </div>
+
+                <!-- 2. Bildirim Kanalları -->
+                <div class="space-y-2">
+                  <label class="block text-xs font-bold text-ink">2. İletim Kanalları</label>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    ${Object.entries(CHANNEL_META).map(([key, meta]) => {
+                      const active = mState.channels.includes(key);
+                      return `
+                        <button type="button" data-nm-channel="${key}" aria-pressed="${active}"
+                          class="p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                            active ? 'border-accent-line bg-accent-soft text-ink' : 'border-line bg-surface-2 text-ink-2 hover:text-ink'
+                          }">
+                          <div class="flex items-center justify-between">
+                            <i data-lucide="${meta.icon}" class="w-4 h-4 ${active ? 'text-accent' : 'text-ink-3'}"></i>
+                            <span class="h-4 w-4 rounded-full border flex items-center justify-center ${
+                              active ? 'bg-accent-solid border-accent-solid text-white' : 'border-line bg-surface'
+                            }">
+                              ${active ? '<i data-lucide="check" class="w-2.5 h-2.5"></i>' : ''}
+                            </span>
+                          </div>
+                          <strong class="block text-xs mt-1.5">${esc(meta.label)}</strong>
+                          <span class="block text-[10px] text-ink-3">${esc(meta.desc)}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  ${emailSelected ? `
+                    <div class="rounded-xl border border-accent-line bg-accent-soft/50 p-3 space-y-1.5">
+                      <label for="ag-nm-email" class="block text-[11px] font-semibold text-ink">E-posta Adresi (İsteğe Bağlı Gerçek Gönderim)</label>
+                      <input id="ag-nm-email" type="email" placeholder="ornek@eposta.com (boş bırakılırsa pilot modda kaydedilir)" value="${esc(mState.email)}"
+                        class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-xs text-ink" />
+                      <p class="text-[10px] text-ink-3">Geçerli bir e-posta girerseniz ve sunucuda SMTP ayarlıysa gerçek durum e-postası gönderilir.</p>
+                    </div>
+                  ` : ''}
+                </div>
+
+                <!-- 3. Mesaj & Hızlı Şablonlar -->
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <label for="ag-nm-msg" class="block text-xs font-bold text-ink">3. Bildirim Mesajı</label>
+                    <button type="button" id="ag-nm-reset-msg" class="text-[11px] font-semibold text-accent hover:underline cursor-pointer">Varsayılana Dön</button>
+                  </div>
+                  <textarea id="ag-nm-msg" rows="3"
+                    class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2.5 text-xs text-ink leading-relaxed">${esc(mState.message)}</textarea>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] font-semibold text-ink-3">Hızlı Ekle:</span>
+                    ${tpl.quickChips.map((chip, idx) => `
+                      <button type="button" data-nm-chip="${idx}"
+                        class="px-2.5 py-1 rounded-full border border-line bg-surface-2 hover:bg-muted text-[11px] text-ink-2 hover:text-ink transition-colors cursor-pointer">
+                        + ${esc(chip)}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <label class="inline-flex items-center gap-2 text-xs text-ink-2 pt-1 cursor-pointer select-none">
+                    <input id="ag-nm-valve-chk" type="checkbox" ${mState.includeValveInfo ? 'checked' : ''} class="rounded accent-cyan-500 cursor-pointer" />
+                    <span>Akıllı vana durum bilgisini mesaja ekle</span>
+                  </label>
+                </div>
+
+                <!-- 4. Canlı Telefon Bildirimi Önizlemesi -->
+                <div class="rounded-xl border border-line bg-surface-2 p-3.5 space-y-2">
+                  <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-ink-3">
+                    <span class="inline-flex items-center gap-1.5">
+                      <i data-lucide="smartphone" class="w-3.5 h-3.5 text-accent"></i>
+                      Yakının Telefonundaki Canlı Önizleme
+                    </span>
+                    <div id="ag-nm-prev-chs" class="flex items-center gap-1"></div>
+                  </div>
+                  <div class="rounded-xl border border-line bg-surface p-3 shadow-soft space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5 text-[11px] font-bold text-ink">
+                        <span class="h-2 w-2 rounded-full ${tpl.priority === 'acil' ? 'bg-bad-solid' : tpl.priority === 'uyari' ? 'bg-warn-solid' : 'bg-ok-solid'}"></span>
+                        <span>SuyumGüvende · AquaGuard</span>
+                      </div>
+                      <span class="text-[10px] text-ink-3">Şimdi</span>
+                    </div>
+                    <div id="ag-nm-prev-rec" class="text-[11px] font-semibold text-accent"></div>
+                    <p id="ag-nm-prev-body" class="text-xs text-ink-2 leading-relaxed whitespace-pre-line"></p>
+                  </div>
+                </div>
+
+                <!-- Alt Butonlar -->
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-line">
+                  <span class="text-[11px] text-ink-3 inline-flex items-center gap-1.5">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-ok"></i>
+                    6698 KVKK açık rıza kapsamında kayıt altına alınır.
+                  </span>
+                  <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" id="ag-nm-cancel" class="px-4 py-2 rounded-xl border border-line bg-surface-2 text-xs font-semibold text-ink-2 hover:text-ink cursor-pointer">
+                      Vazgeç
+                    </button>
+                    <button type="submit" id="ag-nm-submit" ${mState.submitting ? 'disabled' : ''}
+                      class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent-solid hover:opacity-95 text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60">
+                      <i data-lucide="${mState.submitting ? 'loader-2' : 'send'}" class="w-3.5 h-3.5 ${mState.submitting ? 'animate-spin' : ''}"></i>
+                      <span>${mState.submitting ? 'Gönderiliyor…' : 'Bildirimi Gönder'}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        `;
+
+        refreshIcons(modalRoot);
+        updateLivePreview();
+
+        modalRoot.querySelector('#ag-nm-close')?.addEventListener('click', closeModal);
+        modalRoot.querySelector('#ag-nm-cancel')?.addEventListener('click', closeModal);
+        modalRoot.querySelector('#ag-nm-backdrop')?.addEventListener('click', (ev) => {
+          if (ev.target.id === 'ag-nm-backdrop' && !mState.submitting) closeModal();
+        });
+
+        modalRoot.querySelectorAll('[data-nm-contact]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            mState.contactId = btn.getAttribute('data-nm-contact');
+            mState.error = '';
+            renderModal();
+          });
+        });
+
+        modalRoot.querySelectorAll('[data-nm-channel]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const ch = btn.getAttribute('data-nm-channel');
+            if (mState.channels.includes(ch)) {
+              mState.channels = mState.channels.filter((x) => x !== ch);
+            } else {
+              mState.channels = [...mState.channels, ch];
+            }
+            mState.error = '';
+            renderModal();
+          });
+        });
+
+        modalRoot.querySelector('#ag-nm-cname')?.addEventListener('input', (e) => {
+          mState.customName = e.target.value;
+          updateLivePreview();
+        });
+        modalRoot.querySelector('#ag-nm-crel')?.addEventListener('input', (e) => {
+          mState.customRelation = e.target.value;
+        });
+        modalRoot.querySelector('#ag-nm-cphone')?.addEventListener('input', (e) => {
+          mState.customPhone = e.target.value;
+          updateLivePreview();
+        });
+        modalRoot.querySelector('#ag-nm-email')?.addEventListener('input', (e) => {
+          mState.email = e.target.value;
+        });
+        modalRoot.querySelector('#ag-nm-msg')?.addEventListener('input', (e) => {
+          mState.message = e.target.value;
+          updateLivePreview();
+        });
+        modalRoot.querySelector('#ag-nm-reset-msg')?.addEventListener('click', () => {
+          mState.message = tpl.defaultMessage;
+          const ta = modalRoot.querySelector('#ag-nm-msg');
+          if (ta) ta.value = mState.message;
+          updateLivePreview();
+        });
+        modalRoot.querySelector('#ag-nm-valve-chk')?.addEventListener('change', (e) => {
+          mState.includeValveInfo = e.target.checked;
+          updateLivePreview();
+        });
+        modalRoot.querySelectorAll('[data-nm-chip]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = parseInt(btn.getAttribute('data-nm-chip'), 10);
+            const chip = tpl.quickChips[idx];
+            if (!chip) return;
+            if (!mState.message.includes(chip)) {
+              mState.message = `${mState.message.trim()} ${chip}`.trim();
+              const ta = modalRoot.querySelector('#ag-nm-msg');
+              if (ta) ta.value = mState.message;
+              updateLivePreview();
+            }
+          });
+        });
+
+        modalRoot.querySelector('#ag-nm-form')?.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          if (mState.submitting) return;
+
+          const contact = getActiveContact();
+          if (!contact.name || contact.name.length < 2) {
+            mState.error = 'Lütfen geçerli bir yakın adı girin.';
+            renderModal();
+            return;
+          }
+          if (!mState.channels.length) {
+            mState.error = 'En az bir bildirim kanalı seçmelisiniz.';
+            renderModal();
+            return;
+          }
+          const finalMsg = buildFinalMessage();
+          if (finalMsg.length < 8) {
+            mState.error = 'Lütfen en az 8 karakterlik bir bildirim mesajı yazın.';
+            renderModal();
+            return;
+          }
+
+          mState.submitting = true;
+          mState.error = '';
+          renderModal();
+
+          try {
+            const res = await apiFetch('/elder-notifications', {
+              method: 'POST',
+              body: JSON.stringify({
+                subscriberNo: ed.subscriberNo,
+                scenario: ed.status,
+                elderName: ed.elderName,
+                scenarioTitle: tpl.scenarioTitle,
+                recipientName: contact.name,
+                recipientRelation: contact.relation,
+                recipientPhone: contact.maskedPhone || contact.phone,
+                recipientEmail: mState.channels.includes('email') ? mState.email.trim() : '',
+                channels: mState.channels,
+                priority: tpl.priority,
+                message: finalMsg,
+                valveStatus: state.elderValveClosed ? 'kapali' : 'acik',
+              }),
+            });
+
+            const saved = res.notification;
+            if (saved) {
+              state.elderNotifications = [saved, ...state.elderNotifications];
+              state.elderNotifyCooldownUntil = Date.now() + 15000;
+              ensureCooldownTicker();
+              closeModal();
+              updateNotifyButtonState();
+              renderElderTrackerOnly();
+
+              const chLabels = (saved.channels || []).map((c) => CHANNEL_META[c]?.label || c).join(', ');
+              const smtpNote = saved.emailStatus === 'smtp_gonderildi' ? ' (E-posta SMTP ile gerçek olarak gönderildi)' : '';
+              showToast(
+                `Bildirim Gönderildi (#${saved.code})`,
+                `${saved.recipientName} için ${chLabels} iletimi başlatıldı${smtpNote}.`,
+                'ok'
+              );
+              scheduleDeliveryLifecycle(saved.id, saved.recipientName);
+            }
+          } catch (err) {
+            mState.submitting = false;
+            mState.error = err.message || 'Bildirim gönderilirken bir hata oluştu.';
+            if (err.data?.retryAfter) {
+              state.elderNotifyCooldownUntil = Date.now() + err.data.retryAfter * 1000;
+              ensureCooldownTicker();
+              updateNotifyButtonState();
+            }
+            renderModal();
+          }
+        });
+      }
+
+      renderModal();
     }
 
     draw();

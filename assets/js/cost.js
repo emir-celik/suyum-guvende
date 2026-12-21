@@ -21,7 +21,8 @@
     return !Number.isFinite(n) || n === 0 ? '' : String(val);
   }
 
-  function renderCostModule(container) {
+  function renderCostModule(container, ctx = {}) {
+    const isAdminUser = (ctx.dbRole || window.SuyumApi.loadSession()?.dbRole || window.SuyumApi.loadSession()?.user?.dbRole) === 'yonetici';
     const state = {
       viewTab: 'calc', // calc | tariff | scenarios | refs
       resultTab: 'charts', // charts | table
@@ -47,6 +48,7 @@
         sourceNote: '',
         producedM3: 0,
         billedM3: 0,
+        physicalLossSharePercent: 70,
         energyMode: 'fizik', // fizik | fatura
         headMeters: 250,
         efficiencyPercent: 65,
@@ -55,6 +57,7 @@
         energyExpenseTL: 0,
         personnelTL: 0,
         chemicalTL: 0,
+        wastewaterTL: 0,
         maintenanceTL: 0,
         depreciationTL: 0,
         otherTL: 0,
@@ -145,6 +148,7 @@
       const payload = {
         producedM3: Number(f.producedM3) || 0,
         billedM3: Number(f.billedM3) || 0,
+        physicalLossSharePercent: Number(f.physicalLossSharePercent) || 70,
         energyMode: f.energyMode,
         pumping: {
           headMeters: Number(f.headMeters) || 0,
@@ -156,6 +160,7 @@
           energy: Number(f.energyExpenseTL) || 0,
           personnel: Number(f.personnelTL) || 0,
           chemical: Number(f.chemicalTL) || 0,
+          wastewater: Number(f.wastewaterTL) || 0,
           maintenance: Number(f.maintenanceTL) || 0,
           depreciation: Number(f.depreciationTL) || 0,
           other: Number(f.otherTL) || 0,
@@ -256,6 +261,7 @@
       state.form.sourceNote = s.sourceNote || '';
       state.form.producedM3 = Number(p.producedM3 ?? s.producedM3 ?? 0);
       state.form.billedM3 = Number(p.billedM3 ?? s.billedM3 ?? 0);
+      state.form.physicalLossSharePercent = Number(p.physicalLossSharePercent ?? 70);
       state.form.energyMode = p.energyMode || s.energyMode || 'fizik';
       if (p.pumping) {
         state.form.headMeters = Number(p.pumping.headMeters ?? 250);
@@ -267,6 +273,7 @@
       state.form.energyExpenseTL = Number(ex.energy ?? 0);
       state.form.personnelTL = Number(ex.personnel ?? 0);
       state.form.chemicalTL = Number(ex.chemical ?? 0);
+      state.form.wastewaterTL = Number(ex.wastewater ?? 0);
       state.form.maintenanceTL = Number(ex.maintenance ?? 0);
       state.form.depreciationTL = Number(ex.depreciation ?? 0);
       state.form.otherTL = Number(ex.other ?? 0);
@@ -344,9 +351,11 @@
       state.form.energyExpenseTL = 0;
       state.form.personnelTL = 0;
       state.form.chemicalTL = 0;
+      state.form.wastewaterTL = 0;
       state.form.maintenanceTL = 0;
       state.form.depreciationTL = 0;
       state.form.otherTL = 0;
+      state.form.physicalLossSharePercent = 70;
       state.form.profitMarginPercent = 0;
       state.form.avgSalePriceTLPerM3 = 0;
       state.costResult = null;
@@ -372,9 +381,11 @@
       state.form.electricityTLPerKwh = 4.81;
       state.form.personnelTL = 4200000;
       state.form.chemicalTL = 650000;
+      state.form.wastewaterTL = 1100000;
       state.form.maintenanceTL = 1800000;
       state.form.depreciationTL = 1250000;
       state.form.otherTL = 550000;
+      state.form.physicalLossSharePercent = 70;
       state.form.profitMarginPercent = 0;
       state.form.avgSalePriceTLPerM3 = 18.0;
       runCalculation();
@@ -547,6 +558,13 @@
                   <label class="block text-xs font-medium text-ink-2 mb-1">Faturalanan Su (m³)</label>
                   <input id="cost-billed" type="number" min="1" step="any" value="${numInputVal(f.billedM3)}" placeholder="0" class="${fieldCls}" />
                 </div>
+                <div class="col-span-2">
+                  <div class="flex items-center justify-between text-[11px] text-ink-2 mb-1">
+                    <span>IWA Kayıp Kırılımı — Fiziki Kayıp Payı:</span>
+                    <strong class="text-accent">%${f.physicalLossSharePercent} Fiziki / %${100 - f.physicalLossSharePercent} İdari</strong>
+                  </div>
+                  <input id="cost-phys-share" type="range" min="20" max="100" step="5" value="${f.physicalLossSharePercent}" class="w-full" />
+                </div>
               </div>
             </div>
 
@@ -607,19 +625,23 @@
                   <input id="cost-personnel" type="number" min="0" step="any" value="${numInputVal(f.personnelTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Kimyasal & Arıtma</label>
+                  <label class="block text-xs font-medium text-ink-2 mb-1">İçme Suyu Arıtma</label>
                   <input id="cost-chemical" type="number" min="0" step="any" value="${numInputVal(f.chemicalTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Bakım & Sondaj</label>
+                  <label class="block text-xs font-medium text-ink-2 mb-1">Atıksu &amp; Kanalizasyon</label>
+                  <input id="cost-wastewater" type="number" min="0" step="any" value="${numInputVal(f.wastewaterTL)}" placeholder="0" class="${fieldCls}" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-ink-2 mb-1">Bakım &amp; Sondaj</label>
                   <input id="cost-maintenance" type="number" min="0" step="any" value="${numInputVal(f.maintenanceTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Amortisman & Faiz</label>
+                  <label class="block text-xs font-medium text-ink-2 mb-1">Amortisman &amp; Faiz</label>
                   <input id="cost-depreciation" type="number" min="0" step="any" value="${numInputVal(f.depreciationTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
-                <div class="col-span-2">
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Diğer Yönetim Giderleri</label>
+                <div>
+                  <label class="block text-xs font-medium text-ink-2 mb-1">Diğer Yönetim</label>
                   <input id="cost-other" type="number" min="0" step="any" value="${numInputVal(f.otherTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
               </div>
@@ -862,10 +884,16 @@
 
             <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
               <p class="text-[11px] text-ink-3">${esc(td.kaynakNotu || 'Faturadan teyit ederek güncelleyin.')}</p>
-              <button type="button" id="tar-save-btn" ${state.savingTariff ? 'disabled' : ''}
-                class="px-4 py-2 rounded-xl bg-accent-solid bg-accent-solid-hover text-white text-xs font-semibold cursor-pointer">
-                ${state.savingTariff ? 'Kaydediliyor…' : 'Tarifeyi Kaydet'}
-              </button>
+              ${isAdminUser ? `
+                <button type="button" id="tar-save-btn" ${state.savingTariff ? 'disabled' : ''}
+                  class="px-4 py-2 rounded-xl bg-accent-solid bg-accent-solid-hover text-white text-xs font-semibold cursor-pointer">
+                  ${state.savingTariff ? 'Kaydediliyor…' : 'Tarifeyi Kaydet'}
+                </button>
+              ` : `
+                <span class="px-3 py-1.5 rounded-full bg-warn-soft border border-warn-line text-[11px] font-semibold text-warn">
+                  Tarife kaydetme yalnızca Sistem Yöneticisi (admin) yetkisindedir
+                </span>
+              `}
             </div>
           </div>
 
@@ -1124,9 +1152,14 @@
       bindNumInput('cost-energy-tl', (v) => { state.form.energyExpenseTL = v; });
       bindNumInput('cost-personnel', (v) => { state.form.personnelTL = v; });
       bindNumInput('cost-chemical', (v) => { state.form.chemicalTL = v; });
+      bindNumInput('cost-wastewater', (v) => { state.form.wastewaterTL = v; });
       bindNumInput('cost-maintenance', (v) => { state.form.maintenanceTL = v; });
       bindNumInput('cost-depreciation', (v) => { state.form.depreciationTL = v; });
       bindNumInput('cost-other', (v) => { state.form.otherTL = v; });
+      document.getElementById('cost-phys-share')?.addEventListener('input', (e) => {
+        state.form.physicalLossSharePercent = Number(e.target.value) || 70;
+        draw();
+      });
       bindNumInput('cost-profit', (v) => { state.form.profitMarginPercent = v; });
       bindNumInput('cost-sale-price', (v) => { state.form.avgSalePriceTLPerM3 = v; });
 

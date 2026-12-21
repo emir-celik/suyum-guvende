@@ -58,6 +58,156 @@ function ensureLeakReportStageColumns(PDO $pdo): void
     if (!in_array('stage_history', $cols, true)) {
         $pdo->exec("ALTER TABLE leak_reports ADD COLUMN stage_history TEXT");
     }
+    if (!in_array('user_id', $cols, true)) {
+        $pdo->exec("ALTER TABLE leak_reports ADD COLUMN user_id INTEGER");
+    }
+    if (!in_array('category_type', $cols, true)) {
+        $pdo->exec("ALTER TABLE leak_reports ADD COLUMN category_type TEXT NOT NULL DEFAULT 'icme_suyu_hat'");
+    }
+    if (!in_array('pipe_diameter', $cols, true)) {
+        $pdo->exec("ALTER TABLE leak_reports ADD COLUMN pipe_diameter TEXT");
+    }
+    if (!in_array('after_photo_url', $cols, true)) {
+        $pdo->exec("ALTER TABLE leak_reports ADD COLUMN after_photo_url TEXT");
+    }
+    if (!in_array('parent_report_id', $cols, true)) {
+        $pdo->exec("ALTER TABLE leak_reports ADD COLUMN parent_report_id TEXT");
+    }
+}
+
+function ensureMaskiOpsTables(PDO $pdo): void
+{
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS RateLimit (
+            Anahtar TEXT PRIMARY KEY,
+            Sayac INTEGER NOT NULL DEFAULT 1,
+            PencereBaslangic INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS SuKesintisi (
+            KesintiId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Ilce TEXT NOT NULL,
+            Mahalle TEXT NOT NULL,
+            Baslik TEXT NOT NULL,
+            Neden TEXT NOT NULL,
+            Baslangic TEXT NOT NULL,
+            TahminiBitis TEXT NOT NULL,
+            Durum TEXT NOT NULL DEFAULT 'aktif' CHECK (Durum IN ('planli','aktif','tamamlandi')),
+            TankerDestegi INTEGER NOT NULL DEFAULT 0 CHECK (TankerDestegi IN (0,1)),
+            Lat REAL,
+            Lng REAL,
+            OlusturanId INTEGER REFERENCES Kullanici (KullaniciId) ON DELETE SET NULL,
+            OlusturmaTarihi TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_su_kesintisi_durum ON SuKesintisi (Durum, OlusturmaTarihi DESC);
+
+        CREATE TABLE IF NOT EXISTS SondajKuyusu (
+            KuyuId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Ilce TEXT NOT NULL,
+            Ad TEXT NOT NULL,
+            DerinlikM REAL NOT NULL CHECK (DerinlikM > 0),
+            DinamikSeviyeM REAL NOT NULL CHECK (DinamikSeviyeM >= 0),
+            DebiLs REAL NOT NULL CHECK (DebiLs >= 0),
+            GucKw REAL NOT NULL CHECK (GucKw >= 0),
+            VerimYuzde REAL NOT NULL CHECK (VerimYuzde BETWEEN 10 AND 100),
+            Durum TEXT NOT NULL DEFAULT 'aktif' CHECK (Durum IN ('aktif','bakim','arizali')),
+            Lat REAL,
+            Lng REAL,
+            GuncellemeTarihi TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS SuKaliteOlcum (
+            OlcumId INTEGER PRIMARY KEY AUTOINCREMENT,
+            Ilce TEXT NOT NULL,
+            Nokta TEXT NOT NULL,
+            SerbestKlorMgL REAL NOT NULL CHECK (SerbestKlorMgL >= 0),
+            Ph REAL NOT NULL CHECK (Ph BETWEEN 0 AND 14),
+            BulaniklikNtu REAL NOT NULL CHECK (BulaniklikNtu >= 0),
+            IletkenlikUs REAL NOT NULL CHECK (IletkenlikUs >= 0),
+            Uygun INTEGER NOT NULL DEFAULT 1 CHECK (Uygun IN (0,1)),
+            Tarih TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_su_kalite_tarih ON SuKaliteOlcum (Tarih DESC);
+
+        CREATE TABLE IF NOT EXISTS DenetimKaydi (
+            KayitId INTEGER PRIMARY KEY AUTOINCREMENT,
+            KullaniciId INTEGER REFERENCES Kullanici (KullaniciId) ON DELETE SET NULL,
+            KullaniciAd TEXT NOT NULL,
+            Rol TEXT NOT NULL,
+            Islem TEXT NOT NULL,
+            Hedef TEXT NOT NULL,
+            DetayJson TEXT,
+            Tarih TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_denetim_tarih ON DenetimKaydi (Tarih DESC);
+
+        CREATE TABLE IF NOT EXISTS YakinBildirim (
+            BildirimId INTEGER PRIMARY KEY AUTOINCREMENT,
+            AboneNo TEXT NOT NULL,
+            Senaryo TEXT NOT NULL,
+            AliciAd TEXT NOT NULL,
+            AliciYakinlik TEXT NOT NULL,
+            AliciTelefon TEXT,
+            AliciEposta TEXT,
+            KanallarJson TEXT NOT NULL,
+            Oncelik TEXT NOT NULL DEFAULT 'uyari',
+            Mesaj TEXT NOT NULL,
+            VanaDurumu TEXT NOT NULL DEFAULT 'acik',
+            IletimDurumu TEXT NOT NULL DEFAULT 'gonderildi',
+            EpostaDurumu TEXT NOT NULL DEFAULT 'yok',
+            YakinYaniti TEXT,
+            YakinYanitMetni TEXT,
+            YakinYanitTarihi TEXT,
+            GonderenId INTEGER REFERENCES Kullanici (KullaniciId) ON DELETE SET NULL,
+            OlusturmaTarihi TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_yakin_bildirim_abone ON YakinBildirim (AboneNo, BildirimId DESC);
+    ");
+
+    $now = gmdate('c');
+    $today = date('Y-m-d');
+    $tomorrow = date('Y-m-d', strtotime('+1 day'));
+
+    if ((int) $pdo->query('SELECT COUNT(*) FROM SuKesintisi')->fetchColumn() === 0) {
+        $ins = $pdo->prepare('INSERT INTO SuKesintisi (Ilce, Mahalle, Baslik, Neden, Baslangic, TahminiBitis, Durum, TankerDestegi, Lat, Lng, OlusturmaTarihi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $ins->execute(['Yunusemre', 'Laleli', 'DN200 Ana İsale Vana Yenileme', 'Şebeke bağlantı ve basınç düşürücü vana (PRV) montajı nedeniyle geçici kesinti.', "{$today} 09:30", "{$today} 15:00", 'aktif', 1, 38.6165, 27.3910, $now]);
+        $ins->execute(['Şehzadeler', 'Kuşlubahçe', 'Depo Temizlik ve Dezenfeksiyon', 'Bölge içme suyu deposu periyodik temizlik ve klorlama kalibrasyonu.', "{$tomorrow} 08:30", "{$tomorrow} 13:00", 'planli', 0, 38.6220, 27.4385, $now]);
+        $ins->execute(['Akhisar', 'Hürriyet', 'Branşman Hat Patlağı Onarımı', 'Eski asbest/PVC geçiş hattında ani patlak; saha ekibi müdahale ediyor.', "{$today} 11:00", "{$today} 16:30", 'aktif', 1, 38.9185, 27.8400, $now]);
+    }
+
+    if ((int) $pdo->query('SELECT COUNT(*) FROM SondajKuyusu')->fetchColumn() === 0) {
+        $ins = $pdo->prepare('INSERT INTO SondajKuyusu (Ilce, Ad, DerinlikM, DinamikSeviyeM, DebiLs, GucKw, VerimYuzde, Durum, Lat, Lng, GuncellemeTarihi) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $wells = [
+            ['Yunusemre', 'Muradiye Kuyu Sahası #04', 285, 242, 28.5, 110, 67.4, 'aktif', 38.659, 27.347],
+            ['Yunusemre', 'Güzelyurt Terfi Kuyusu #11', 260, 228, 22.0, 92, 51.8, 'aktif', 38.628, 27.362],
+            ['Şehzadeler', 'Akpınar Pompa İstasyonu #02', 240, 195, 34.0, 90, 71.2, 'aktif', 38.610, 27.458],
+            ['Akhisar', 'Zeytinliova Derin Kuyu #07', 310, 274, 24.0, 110, 48.5, 'bakim', 38.942, 27.812],
+            ['Turgutlu', 'Çıkrıkçı Akifer Kuyusu #03', 270, 235, 31.0, 110, 65.0, 'aktif', 38.504, 27.710],
+            ['Salihli', 'Bozdağ Eteği Sondaj #09', 250, 212, 26.5, 90, 63.8, 'aktif', 38.478, 28.141],
+            ['Soma', 'Bakırçay Terfi Kuyusu #05', 295, 262, 19.5, 90, 53.2, 'aktif', 39.188, 27.609],
+            ['Alaşehir', 'Gediz Ovası Sondaj #14', 320, 288, 21.0, 110, 61.5, 'aktif', 38.356, 28.517],
+        ];
+        foreach ($wells as $w) {
+            $ins->execute([$w[0], $w[1], $w[2], $w[3], $w[4], $w[5], $w[6], $w[7], $w[8], $w[9], $now]);
+        }
+    }
+
+    if ((int) $pdo->query('SELECT COUNT(*) FROM SuKaliteOlcum')->fetchColumn() === 0) {
+        $ins = $pdo->prepare('INSERT INTO SuKaliteOlcum (Ilce, Nokta, SerbestKlorMgL, Ph, BulaniklikNtu, IletkenlikUs, Uygun, Tarih) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $samples = [
+            ['Yunusemre', 'Uncubozköy Uç Nokta', 0.34, 7.42, 0.45, 612, 1],
+            ['Şehzadeler', 'Spil Ana Dağıtım Deposu', 0.41, 7.38, 0.32, 540, 1],
+            ['Akhisar', 'Atatürk Mah. Şebeke', 0.29, 7.51, 0.58, 695, 1],
+            ['Turgutlu', 'Cumhuriyet Mah. Çıkış', 0.36, 7.45, 0.41, 648, 1],
+            ['Salihli', 'Kurtuluş Mah. Terfi', 0.32, 7.40, 0.49, 620, 1],
+            ['Soma', 'İstasyon Mah. Şebeke', 0.26, 7.55, 0.62, 710, 1],
+            ['Alaşehir', 'Beşeylül Uç Nokta', 0.22, 7.48, 0.71, 680, 1],
+            ['Gölmarmara', 'Merkez Depo Çıkış', 0.30, 7.46, 0.54, 655, 1],
+        ];
+        foreach ($samples as $s) {
+            $ins->execute([$s[0], $s[1], $s[2], $s[3], $s[4], $s[5], $s[6], $now]);
+        }
+    }
 }
 
 function ensureCostModuleTables(PDO $pdo): void
@@ -114,6 +264,7 @@ function initSchemaAndSeed(PDO $pdo): void
     if ($exists) {
         ensureLeakReportStageColumns($pdo);
         ensureCostModuleTables($pdo);
+        ensureMaskiOpsTables($pdo);
         return;
     }
 
@@ -290,7 +441,9 @@ function initSchemaAndSeed(PDO $pdo): void
         }
 
         $pdo->commit();
+        ensureLeakReportStageColumns($pdo);
         ensureCostModuleTables($pdo);
+        ensureMaskiOpsTables($pdo);
     } catch (Throwable $e) {
         $pdo->rollBack();
         throw $e;

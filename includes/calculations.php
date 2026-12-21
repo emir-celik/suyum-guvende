@@ -7,28 +7,32 @@ const NIGHT_START_HOUR = 2;
 const NIGHT_END_HOUR = 5;
 
 const SCENARIO_ASSUMPTIONS = [
-    'baseYearlyLossM3' => 18500000,
-    'leakReductionPerTenthBar' => 0.032,
+    'baseYearlyLossM3' => 23500000,           // Manisa 17 ilçe yıllık tahmini toplam su kaybı (~%27)
+    'basePressureBar' => 4.0,                 // Ortalama şebeke işletme basıncı (bar)
+    'favadExponentN1' => 1.1,                 // IWA FAVAD karma boru (PVC/PE/Duktil) sızıntı üssü
     'housingUnits' => 420000,
     'harvestPerRoofM3PerYear' => 18.5,
     'smartMeterMaxLossReduction' => 0.16,
-    'energyPerM3Kwh' => 0.68,
-    'electricityTLPerKwh' => 4.25,
+    'energyPerM3Kwh' => 1.05,                 // Manisa 250 m sondaj + %65 pompa verimi (~1.05 kWh/m³)
+    'electricityTLPerKwh' => 4.81,            // EPDK 2026 Sanayi AG referans (TL/kWh)
     'waterUnitPriceTLPerM3' => 35,
     'carbonKgPerKwh' => 0.442,
     'reservoirYearlyActiveVolumeM3' => 35000000,
+    'prvCapexPerBarTL' => 38000000,           // DMA PRV vana & SCADA basınç yönetimi yatırım maliyeti (TL / 1 bar)
+    'amiMeterCapexTL' => 2600,                // 1 adet AMI ultrasonik sayaç + ağ yatırım maliyeti (TL)
+    'rainIncentivePerUnitTL' => 1200,         // Hane başı yağmur hasadı belediye teşvik/altyapı maliyeti (TL)
 ];
 
 const SCENARIO_LIMITS = [
-    'pressureReductionBar' => ['min' => 0, 'max' => 2],
+    'pressureReductionBar' => ['min' => 0, 'max' => 1.5],
     'rainHarvestAdoptionPercent' => ['min' => 0, 'max' => 100],
     'smartMeterCoveragePercent' => ['min' => 0, 'max' => 100],
 ];
 
 const SCENARIO_PRESETS = [
-    'quick' => ['pressureReductionBar' => 1.2, 'rainHarvestAdoptionPercent' => 10, 'smartMeterCoveragePercent' => 30],
-    'drought' => ['pressureReductionBar' => 1.5, 'rainHarvestAdoptionPercent' => 35, 'smartMeterCoveragePercent' => 65],
-    'smart2030' => ['pressureReductionBar' => 1.6, 'rainHarvestAdoptionPercent' => 50, 'smartMeterCoveragePercent' => 100],
+    'quick' => ['pressureReductionBar' => 0.8, 'rainHarvestAdoptionPercent' => 10, 'smartMeterCoveragePercent' => 25],
+    'drought' => ['pressureReductionBar' => 1.2, 'rainHarvestAdoptionPercent' => 35, 'smartMeterCoveragePercent' => 60],
+    'smart2030' => ['pressureReductionBar' => 1.5, 'rainHarvestAdoptionPercent' => 50, 'smartMeterCoveragePercent' => 100],
 ];
 
 function litresToM3(float $litres): float
@@ -48,10 +52,12 @@ function isNightHour(int $hour): bool
 
 function classifyLossRisk(float $lossPercentage): string
 {
-    if ($lossPercentage >= 16.0) {
+    // Tarım ve Orman Bakanlığı Su Kayıpları Yönetmeliği eşikleri:
+    // > %30: 2023 yasal sınır üstü (high), %25–30: 2028 hedef riski (medium), <= %25: hedefe uygun (low)
+    if ($lossPercentage > 30.0) {
         return 'high';
     }
-    if ($lossPercentage >= 14.0) {
+    if ($lossPercentage > 25.0) {
         return 'medium';
     }
     return 'low';
@@ -120,17 +126,22 @@ function calculateScenario(
     float $smartMeterCoveragePercent
 ): array {
     $a = SCENARIO_ASSUMPTIONS;
-    $pressureReductionBar = max(0.0, min(2.0, $pressureReductionBar));
+    $pressureReductionBar = max(0.0, min(1.5, $pressureReductionBar));
     $rainHarvestAdoptionPercent = max(0.0, min(100.0, $rainHarvestAdoptionPercent));
     $smartMeterCoveragePercent = max(0.0, min(100.0, $smartMeterCoveragePercent));
 
-    $pressureRate = ($pressureReductionBar / 0.1) * $a['leakReductionPerTenthBar'];
-    $savedFromPressureM3 = (int) round($a['baseYearlyLossM3'] * $pressureRate);
+    // FAVAD (Fixed and Variable Area Discharges) üssel basınç–kaçak yasası: Q1/Q0 = (P1/P0)^N1
+    $p0 = (float) $a['basePressureBar'];
+    $p1 = max(2.5, $p0 - $pressureReductionBar);
+    $favadReductionRatio = max(0.0, 1.0 - pow($p1 / $p0, (float) $a['favadExponentN1']));
+
+    $savedFromPressureM3 = (int) round($a['baseYearlyLossM3'] * $favadReductionRatio);
+    $remainingLossAfterPressure = max(0.0, $a['baseYearlyLossM3'] - $savedFromPressureM3);
+    $savedFromSmartMetersM3 = (int) round(
+        $remainingLossAfterPressure * ($smartMeterCoveragePercent / 100.0) * $a['smartMeterMaxLossReduction']
+    );
     $savedFromRainM3 = (int) round(
         $a['housingUnits'] * ($rainHarvestAdoptionPercent / 100.0) * $a['harvestPerRoofM3PerYear']
-    );
-    $savedFromSmartMetersM3 = (int) round(
-        $a['baseYearlyLossM3'] * ($smartMeterCoveragePercent / 100.0) * $a['smartMeterMaxLossReduction']
     );
 
     $totalSavedWaterM3 = $savedFromPressureM3 + $savedFromRainM3 + $savedFromSmartMetersM3;
@@ -138,6 +149,16 @@ function calculateScenario(
     $savedEnergyKwh = (int) round($totalSavedWaterM3 * $a['energyPerM3Kwh']);
     $savedElectricityTL = $savedEnergyKwh * $a['electricityTLPerKwh'];
     $savedWaterRevenueTL = $totalSavedWaterM3 * $a['waterUnitPriceTLPerM3'];
+    $totalFinancialSavingsTL = $savedElectricityTL + $savedWaterRevenueTL;
+
+    // Gerçekçi CAPEX tabanlı geri ödeme süresi (ay)
+    $capexPrv = $pressureReductionBar * $a['prvCapexPerBarTL'];
+    $capexAmi = $a['housingUnits'] * ($smartMeterCoveragePercent / 100.0) * $a['amiMeterCapexTL'];
+    $capexRain = $a['housingUnits'] * ($rainHarvestAdoptionPercent / 100.0) * $a['rainIncentivePerUnitTL'];
+    $totalCapexTL = $capexPrv + $capexAmi + $capexRain;
+    $paybackMonths = $totalFinancialSavingsTL > 0 && $totalCapexTL > 0
+        ? round(($totalCapexTL / $totalFinancialSavingsTL) * 12.0, 1)
+        : 0.0;
 
     return [
         'savedFromPressureM3' => $savedFromPressureM3,
@@ -148,12 +169,11 @@ function calculateScenario(
         'lossReductionPercent' => ($lossReductionM3 / $a['baseYearlyLossM3']) * 100.0,
         'reservoirSharePercent' => ($totalSavedWaterM3 / $a['reservoirYearlyActiveVolumeM3']) * 100.0,
         'savedEnergyKwh' => $savedEnergyKwh,
-        'totalFinancialSavingsTL' => (int) round($savedElectricityTL + $savedWaterRevenueTL),
+        'totalFinancialSavingsTL' => (int) round($totalFinancialSavingsTL),
+        'estimatedCapexTL' => (int) round($totalCapexTL),
         'savedCarbonTons' => (int) round(($savedEnergyKwh * $a['carbonKgPerKwh']) / 1000.0),
-        'estimatedPaybackMonths' => max(
-            4.2,
-            28.0 - $pressureReductionBar * 6.0 - $smartMeterCoveragePercent * 0.12
-        ),
+        'estimatedPaybackMonths' => $paybackMonths,
+        'residualPressureBar' => round($p1, 2),
     ];
 }
 
@@ -269,6 +289,7 @@ function calculateMunicipalWaterCost(array $input): array
     $energyMode = (string) ($input['energyMode'] ?? 'fizik');
     $profitMarginPercent = (float) ($input['profitMarginPercent'] ?? 0);
     $avgSalePriceTLPerM3 = (float) ($input['avgSalePriceTLPerM3'] ?? 0);
+    $physicalLossSharePercent = (float) ($input['physicalLossSharePercent'] ?? 70.0);
 
     if ($producedM3 <= 0) {
         throw new InvalidArgumentException('Şebekeye verilen (üretilen) su miktarı 0\'dan büyük olmalıdır.');
@@ -287,6 +308,9 @@ function calculateMunicipalWaterCost(array $input): array
     }
     if ($avgSalePriceTLPerM3 < 0) {
         throw new InvalidArgumentException('Ortalama satış fiyatı negatif olamaz.');
+    }
+    if ($physicalLossSharePercent < 0 || $physicalLossSharePercent > 100) {
+        throw new InvalidArgumentException('Fiziki kayıp payı %0 ile %100 arasında olmalıdır.');
     }
 
     $pumpingResult = null;
@@ -309,6 +333,7 @@ function calculateMunicipalWaterCost(array $input): array
         'energy' => $energyExpenseTL,
         'personnel' => (float) ($expensesIn['personnel'] ?? 0),
         'chemical' => (float) ($expensesIn['chemical'] ?? 0),
+        'wastewater' => (float) ($expensesIn['wastewater'] ?? 0),
         'maintenance' => (float) ($expensesIn['maintenance'] ?? 0),
         'depreciation' => (float) ($expensesIn['depreciation'] ?? 0),
         'other' => (float) ($expensesIn['other'] ?? 0),
@@ -325,6 +350,8 @@ function calculateMunicipalWaterCost(array $input): array
     $lossRate = $lossM3 / $producedM3;
     $lossPercent = $lossRate * 100.0;
     $lossMultiplier = $producedM3 / $billedM3;
+    $physicalLossM3 = $lossM3 * ($physicalLossSharePercent / 100.0);
+    $apparentLossM3 = max(0.0, $lossM3 - $physicalLossM3);
 
     $unitCostProducedTL = $totalExpenseTL / $producedM3;
     $unitCostBilledTL = $totalExpenseTL / $billedM3;
@@ -334,7 +361,8 @@ function calculateMunicipalWaterCost(array $input): array
     $labels = [
         'energy' => 'Elektrik / Enerji',
         'personnel' => 'Personel Giderleri',
-        'chemical' => 'Arıtma, Kimyasal & Lab',
+        'chemical' => 'İçme Suyu Arıtma & Kimyasal',
+        'wastewater' => 'Atıksu Arıtma & Kanalizasyon',
         'maintenance' => 'Bakım, Onarım & Sondaj Yenileme',
         'depreciation' => 'Amortisman & Finansman',
         'other' => 'Diğer Yönetim Giderleri',
@@ -355,15 +383,19 @@ function calculateMunicipalWaterCost(array $input): array
     $withProfitTL = $unitCostBilledTL * (1.0 + ($profitMarginPercent / 100.0));
     $breakEvenTariffTL = $withProfitTL / (1.0 - ENV_CONTRIBUTION_RATE);
 
-    // Tarım ve Orman Bakanlığı 2028 Hedefi (%25 kayıp) simülasyonu
+    // Tarım ve Orman Bakanlığı 2028 Hedefi (%25 kayıp) — IWA Fiziki vs. İdari kayıp ayrımı ile
     $meets2023Target = $lossRate <= LEGAL_LOSS_TARGET_2023;
     $meets2028Target = $lossRate <= LEGAL_LOSS_TARGET_2028;
     $targetProducedM3 = $billedM3 / (1.0 - LEGAL_LOSS_TARGET_2028);
-    $avoidableProductionM3 = max(0.0, $producedM3 - $targetProducedM3);
+    $avoidableLossM3 = max(0.0, $producedM3 - $targetProducedM3);
+    $avoidablePhysicalM3 = $avoidableLossM3 * ($physicalLossSharePercent / 100.0);
+    $avoidableApparentM3 = max(0.0, $avoidableLossM3 - $avoidablePhysicalM3);
     $energyPerProducedM3TL = $expenseItems['energy'] / $producedM3;
-    $potentialEnergySavingsTL = $avoidableProductionM3 * $energyPerProducedM3TL;
+    $potentialEnergySavingsTL = $avoidablePhysicalM3 * $energyPerProducedM3TL;
+    $potentialApparentRevenueTL = $avgSalePriceTLPerM3 > 0 ? ($avoidableApparentM3 * $avgSalePriceTLPerM3 * (1.0 - ENV_CONTRIBUTION_RATE)) : 0.0;
     $newTotalExpenseAt2028TL = max(0.0, $totalExpenseTL - $potentialEnergySavingsTL);
-    $projectedUnitCostAt2028TL = $newTotalExpenseAt2028TL / $billedM3;
+    $projectedBilledM3At2028 = $billedM3 + $avoidableApparentM3;
+    $projectedUnitCostAt2028TL = $projectedBilledM3At2028 > 0 ? ($newTotalExpenseAt2028TL / $projectedBilledM3At2028) : 0.0;
 
     $revenueComparison = null;
     if ($avgSalePriceTLPerM3 > 0) {
@@ -395,6 +427,9 @@ function calculateMunicipalWaterCost(array $input): array
             'producedM3' => round($producedM3, 2),
             'billedM3' => round($billedM3, 2),
             'lossM3' => round($lossM3, 2),
+            'physicalLossM3' => round($physicalLossM3, 2),
+            'apparentLossM3' => round($apparentLossM3, 2),
+            'physicalLossSharePercent' => round($physicalLossSharePercent, 1),
             'lossPercent' => round($lossPercent, 2),
             'lossMultiplier' => round($lossMultiplier, 4),
             'meets2023Target' => $meets2023Target,
@@ -412,8 +447,10 @@ function calculateMunicipalWaterCost(array $input): array
         'target2028Simulation' => [
             'targetLossPercent' => 25.0,
             'targetProducedM3' => round($targetProducedM3, 2),
-            'avoidableProductionM3' => round($avoidableProductionM3, 2),
+            'avoidableProductionM3' => round($avoidablePhysicalM3, 2),
+            'avoidableApparentM3' => round($avoidableApparentM3, 2),
             'potentialEnergySavingsTL' => round($potentialEnergySavingsTL, 2),
+            'potentialApparentRevenueTL' => round($potentialApparentRevenueTL, 2),
             'projectedUnitCostBilledTL' => round($projectedUnitCostAt2028TL, 2),
         ],
         'revenueComparison' => $revenueComparison,

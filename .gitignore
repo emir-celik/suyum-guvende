@@ -3,5 +3,7 @@
 data/suyum.sqlite
 data/*.sqlite
 data/*.sqlite-*
+data/.auth_secret
+data/open_meteo_cache.json
 .DS_Store
 Thumbs.db
