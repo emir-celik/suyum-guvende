@@ -160,7 +160,19 @@
     renderShell();
   }
 
-  function setTab(tab) {
+  // Sekme başlıkları: büyük karşılama alanı yalnız Harita'da görünür
+  const PAGE_INTRO = {
+    aquaguard: ['Evim & Sayaç', 'Evinizin su tüketimini izleyin, olası tesisat kaçaklarını erkenden fark edin.'],
+    aquacity: ['İlçeler', "Manisa'nın 17 ilçesinin su dengesini ve tüketimini karşılaştırın."],
+    rainsave: ['Yağmur Hasadı', 'Çatınızdan biriktirebileceğiniz suyu ve sağlayacağı tasarrufu hesaplayın.'],
+    myreports: ['İhbarlarım', 'Yaptığınız bildirimlerin hangi aşamada olduğunu görün.'],
+    cost: ['Su Maliyeti', 'Suyun üretimden aboneye kadar olan maliyetini hesaplayın.'],
+    admin: ['Yönetim', 'İhbarları, kesintileri ve şebeke kayıtlarını yönetin.'],
+  };
+
+  // toContent: haritada bir noktaya gidilirken karşılama alanını atlayıp doğrudan içeriğe iner
+  function setTab(tab, toContent = false) {
+    const changed = appState.activeTab !== tab;
     closeAllModals();
     appState.activeTab = tab;
     track('sekme', tab);
@@ -168,6 +180,8 @@
     url.searchParams.set('tab', tab);
     window.history.replaceState({}, '', url);
     renderShell();
+    if (toContent) document.getElementById('module-container')?.scrollIntoView({ block: 'start' });
+    else if (changed) window.scrollTo(0, 0);
   }
 
   let telemetrySource = null;
@@ -316,7 +330,7 @@
     container.querySelectorAll('[data-myrep-map-lat]').forEach((b) => {
       b.addEventListener('click', () => {
         appState.focusedCoords = [Number(b.getAttribute('data-myrep-map-lat')), Number(b.getAttribute('data-myrep-map-lng'))];
-        setTab('watermap');
+        setTab('watermap', true);
       });
     });
     container.querySelectorAll('[data-myrep-del]').forEach((b) => {
@@ -375,6 +389,26 @@
         <i data-lucide="${t.icon}" class="w-4 h-4"></i>
         <span>${t.label}</span>
       </button>`;
+
+    const isHome = !PAGE_INTRO[appState.activeTab];
+    const [pageTitle, pageText] = PAGE_INTRO[appState.activeTab] || [];
+    const stat = (attrs, value, label) => (attrs
+      ? `<button type="button" ${attrs} class="civic-stat cursor-pointer"><strong>${value}</strong><span>${label}</span></button>`
+      : `<div class="civic-stat"><strong>${value}</strong><span>${label}</span></div>`);
+    const pageIntro = isHome ? '' : `
+        <section class="civic-page-intro" aria-labelledby="page-title">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <h1 id="page-title" class="font-display text-xl sm:text-2xl font-extrabold leading-tight text-ink">${esc(pageTitle)}</h1>
+            <p class="mt-1 text-sm text-ink-3">${esc(pageText)}</p>
+            ${appState.activeTab === 'admin' ? `
+              <div class="civic-stats">
+                ${stat('', newReports.length, 'Yeni ihbar')}
+                ${stat('', reviewingReports.length, 'Sahada müdahale')}
+                ${stat('id="hero-outages"', activeOutages.length, 'Aktif / planlı kesinti')}
+                ${stat('data-nav-tab="cost"', `%${lossPct}`, 'Şebeke kaybı')}
+              </div>` : ''}
+          </div>
+        </section>`;
 
     const heroTiles = isMuni ? `
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -496,8 +530,8 @@
           </nav>
         </header>
 
-        <!-- Karşılama bandı -->
-        <section class="civic-hero">
+        <!-- Karşılama bandı (yalnız Harita); diğer sekmelerde kısa başlık -->
+        ${isHome ? `<section class="civic-hero">
           <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-8">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
               <div class="lg:col-span-8 space-y-5">
@@ -585,19 +619,19 @@
               </div>
             ` : ''}
           </div>
-        </section>
+        </section>` : pageIntro}
 
         ${activeOutages.length ? `
           <section id="outage-banner" class="scroll-mt-32 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            <div class="rounded-xl border border-warn-line border-l-4 border-l-warn-solid bg-warn-soft px-4 py-3 text-sm space-y-2.5" role="region" aria-label="Su kesintisi duyuruları">
-              <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="rounded-xl border border-warn-line border-l-4 border-l-warn-solid bg-warn-soft px-4 ${isHome ? 'py-3' : 'py-1'} text-sm space-y-2.5" role="region" aria-label="Su kesintisi duyuruları">
+              <div class="flex ${isHome ? 'flex-wrap' : ''} items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5 text-warn font-bold min-w-0">
                   <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
-                  <span>Duyuru: ${activeOutages.length} aktif / planlı su kesintisi${activeOutages.every((o) => o.isSample) ? ' (örnek veri)' : ''}</span>
-                  <span class="hidden md:inline text-ink-2 font-normal truncate">— ${esc(activeOutages[0].Ilce)} / ${esc(activeOutages[0].Mahalle)}: ${esc(activeOutages[0].Baslik)} (${esc(activeOutages[0].TahminiBitis)})</span>
+                  <span${isHome ? '' : ' class="truncate"'}>${isHome ? 'Duyuru: ' : ''}${activeOutages.length} ${isHome ? 'aktif / planlı su kesintisi' : 'su kesintisi'}${activeOutages.every((o) => o.isSample) ? ' (örnek veri)' : ''}</span>
+                  <span class="hidden ${isHome ? 'md:inline' : ''} text-ink-2 font-normal truncate">— ${esc(activeOutages[0].Ilce)} / ${esc(activeOutages[0].Mahalle)}: ${esc(activeOutages[0].Baslik)} (${esc(activeOutages[0].TahminiBitis)})</span>
                 </div>
                 <button type="button" id="hdr-toggle-outages" aria-expanded="${appState.showOutagesList}" class="tap px-3 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:bg-surface-2 cursor-pointer">
-                  ${appState.showOutagesList ? 'Gizle' : 'Tüm kesintileri gör'}
+                  ${appState.showOutagesList ? 'Gizle' : (isHome ? 'Tüm kesintileri gör' : 'Göster')}
                 </button>
               </div>
               ${appState.showOutagesList ? `
@@ -619,7 +653,7 @@
         ` : ''}
 
         <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div id="module-container" tabindex="-1" style="min-height:${keepHeight}px"></div>
+          <div id="module-container" class="scroll-mt-32" tabindex="-1" style="min-height:${keepHeight}px"></div>
 
           <!-- Vatandaş ↔ Belediye ortak süreç -->
           <section class="mt-14 pt-10 border-t border-line space-y-8" aria-labelledby="process-title">
@@ -729,8 +763,10 @@
     `;
 
     refreshIcons(root);
-    if (appState.showSummaryDetails) {
+    if (isHome && appState.showSummaryDetails) {
       startTicker();
+    } else {
+      stopTelemetry();
     }
 
     document.getElementById('hdr-home')?.addEventListener('click', () => setTab('watermap'));
@@ -825,7 +861,7 @@
         initialNeighborhoodId: appState.selectedAquaCityNeighId,
         onFocusMap: (coords) => {
           appState.focusedCoords = coords;
-          setTab('watermap');
+          setTab('watermap', true);
         },
       });
     } else if (appState.activeTab === 'rainsave') {
@@ -842,7 +878,7 @@
         onDataChanged: loadAndRenderApp,
         onFocusMap: (coords) => {
           appState.focusedCoords = coords;
-          setTab('watermap');
+          setTab('watermap', true);
         },
       });
       appState.selectedAdminReportId = null;
