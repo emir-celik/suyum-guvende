@@ -204,7 +204,7 @@
                 </div>
                 <p class="text-xs text-ink-2 flex flex-wrap items-center gap-1.5">
                   <i data-lucide="sparkles" class="w-3.5 h-3.5 text-accent"></i>
-                  <span>Ana Su Kaynağı: <strong>${esc(currentDistrictInfo.waterSource)}</strong> · Ana Depo Doluluğu: <strong>%${currentDistrictInfo.reservoirLevelPercent}</strong>${currentDistrictInfo.wellCount ? ` · Sondaj: <strong>${currentDistrictInfo.wellCount} kuyu (~${currentDistrictInfo.avgHeadM} m)</strong>` : ''}</span>
+                  <span>Ana Su Kaynağı: <strong>${esc(currentDistrictInfo.waterSource)}</strong>${currentDistrictInfo.wellCount ? ` · Sondaj: <strong>${currentDistrictInfo.wellCount} kuyu (~${currentDistrictInfo.avgHeadM} m)</strong>` : ''}</span>
                 </p>
               </div>
 
@@ -303,11 +303,10 @@
 
               <div class="relative">
                 <select id="ac-district-select" aria-label="İlçe filtresi"
-                  class="bg-surface text-accent font-bold text-xs rounded-lg pl-3 pr-8 py-2 border border-line focus:outline-none focus:border-accent-line cursor-pointer appearance-none shadow-sm">
+                  class="bg-surface text-accent font-bold text-xs rounded-lg px-3 py-2 border border-line focus:outline-none focus:border-accent-line cursor-pointer shadow-sm">
                   <option value="all" ${state.selectedDistrict === 'all' ? 'selected' : ''}>Tüm Manisa (17 İlçe)</option>
                   ${districtsData.map((d) => `<option value="${esc(d.displayName)}" ${normalizeKey(state.selectedDistrict) === normalizeKey(d.displayName) ? 'selected' : ''}>${esc(d.displayName)} (${formatNum(d.population)} Kişi)</option>`).join('')}
                 </select>
-                <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-ink-3 absolute right-2.5 top-2.5 pointer-events-none"></i>
               </div>
 
               <div class="flex items-center gap-1 bg-surface p-1 rounded-lg border border-line text-xs">
@@ -648,7 +647,7 @@
               <span class="font-bold uppercase tracking-wider">MASKİ Net Bütçe Tasarrufu</span>
               <i data-lucide="coins" class="w-4 h-4 text-ok"></i>
             </div>
-            <div class="text-2xl sm:text-3xl font-semibold text-ok">₺${(sim.totalFinancialSavingsTL / 1000000).toFixed(1)} Milyon TL</div>
+            <div class="text-2xl sm:text-3xl font-semibold text-ok">${(sim.totalFinancialSavingsTL / 1000000).toFixed(1)} Milyon TL</div>
             <p class="text-[11px] text-ink-3 mt-1">Elektrik tasarrufu + faturalandırılabilir ek su geliri</p>
           </div>
 
@@ -667,7 +666,7 @@
               <i data-lucide="tree-pine" class="w-4 h-4 text-ok"></i>
             </div>
             <div class="text-2xl sm:text-3xl font-semibold text-ok">${formatNum(sim.savedCarbonTons)} Ton CO₂</div>
-            <p class="text-[11px] text-ok font-bold mt-1">Tahmini CAPEX: ₺${(sim.estimatedCapexTL / 1000000).toFixed(0)}M · Geri Dönüş: ~${sim.estimatedPaybackMonths.toFixed(1)} Ay</p>
+            <p class="text-[11px] text-ok font-bold mt-1">Tahmini CAPEX: ${(sim.estimatedCapexTL / 1000000).toFixed(0)} Milyon TL · Geri Dönüş: ~${sim.estimatedPaybackMonths.toFixed(1)} Ay</p>
           </div>
         </div>
 
@@ -679,7 +678,7 @@
           <p class="text-xs text-ink-2 leading-relaxed">
             Seçilen politika bileşimiyle Manisa'nın yıllık su kayıp-kaçak hacmi
             <strong class="text-ink"> %${sim.lossReductionPercent.toFixed(1)} oranında azaltılmakta</strong>, gece şebeke basıncı güvenli işletme sınırı olan <strong class="text-ink">${sim.residualPressureBar.toFixed(1)} bar</strong> seviyesinde korunmaktadır.
-            PRV, akıllı sayaç ve yağmur hasadı teşviklerinden oluşan tahmini <strong class="text-ink">₺${(sim.estimatedCapexTL / 1000000).toFixed(1)} Milyon TL</strong> yatırımın geri dönüşü <strong class="text-ok">~${sim.estimatedPaybackMonths.toFixed(1)} ay (~${(sim.estimatedPaybackMonths / 12).toFixed(1)} yıl)</strong> olarak hesaplanmıştır.
+            PRV, akıllı sayaç ve yağmur hasadı teşviklerinden oluşan tahmini <strong class="text-ink">${(sim.estimatedCapexTL / 1000000).toFixed(1)} Milyon TL</strong> yatırımın geri dönüşü <strong class="text-ok">~${sim.estimatedPaybackMonths.toFixed(1)} ay (~${(sim.estimatedPaybackMonths / 12).toFixed(1)} yıl)</strong> olarak hesaplanmıştır.
           </p>
         </div>
 

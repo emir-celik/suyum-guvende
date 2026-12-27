@@ -22,7 +22,7 @@
   }
 
   function renderCostModule(container, ctx = {}) {
-    const isAdminUser = (ctx.dbRole || window.SuyumApi.loadSession()?.dbRole || window.SuyumApi.loadSession()?.user?.dbRole) === 'yonetici';
+    const isAdminUser = ctx.dbRole === 'yonetici';
     const state = {
       viewTab: 'calc', // calc | tariff | scenarios | refs
       resultTab: 'charts', // charts | table
@@ -437,7 +437,7 @@
             labels: items.map((i) => i.label),
             datasets: [{
               data: items.map((i) => i.amountTL),
-              backgroundColor: ['#0d5bab', '#117a8d', '#1d7a4c', '#c26a0e', '#7c5cbf', '#7a8a8d'],
+              backgroundColor: ['#2a6496', '#117a8d', '#1d7a4c', '#c26a0e', '#7c5cbf', '#7a8a8d'],
               borderWidth: 0,
             }],
           },
@@ -459,7 +459,7 @@
       if (barEl) {
         const labels = ['Üretilen m³', 'Faturalanan m³', 'Başabaş Taban'];
         const values = [c.unitCostProducedTL, c.unitCostBilledTL, c.breakEvenTariffTL];
-        const colors = ['#0d5bab', '#c8322a', '#1d7a4c'];
+        const colors = ['#2a6496', '#c8322a', '#1d7a4c'];
         if (c.revenueComparison) {
           labels.push('Net Satış');
           values.push(c.revenueComparison.netUnitRevenueTL);
@@ -510,11 +510,11 @@
         <!-- Hızlı Kontrol Şeridi -->
         <div class="card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2">
-            <select id="cost-scope" class="rounded-full border border-line bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink">
+            <select id="cost-scope" aria-label="Kapsam" class="rounded-full border border-line bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink">
               <option value="Manisa Geneli" ${f.scope === 'Manisa Geneli' ? 'selected' : ''}>Manisa Geneli (17 İlçe)</option>
               ${state.districts.map((d) => `<option value="${esc(d.Ad)}" ${f.scope === d.Ad ? 'selected' : ''}>${esc(d.Ad)}</option>`).join('')}
             </select>
-            <select id="cost-period" class="rounded-full border border-line bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink">
+            <select id="cost-period" aria-label="Dönem" class="rounded-full border border-line bg-surface-2 px-3.5 py-1.5 text-xs font-medium text-ink">
               <option value="aylik" ${f.periodType === 'aylik' ? 'selected' : ''}>Aylık (30 gün)</option>
               <option value="yillik" ${f.periodType === 'yillik' ? 'selected' : ''}>Yıllık (365 gün)</option>
             </select>
@@ -551,11 +551,11 @@
               </div>
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Üretilen Su (m³)</label>
+                  <label for="cost-produced" class="block text-xs font-medium text-ink-2 mb-1">Üretilen Su (m³)</label>
                   <input id="cost-produced" type="number" min="1" step="any" value="${numInputVal(f.producedM3)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Faturalanan Su (m³)</label>
+                  <label for="cost-billed" class="block text-xs font-medium text-ink-2 mb-1">Faturalanan Su (m³)</label>
                   <input id="cost-billed" type="number" min="1" step="any" value="${numInputVal(f.billedM3)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div class="col-span-2">
@@ -563,7 +563,7 @@
                     <span>IWA Kayıp Kırılımı — Fiziki Kayıp Payı:</span>
                     <strong class="text-accent">%${f.physicalLossSharePercent} Fiziki / %${100 - f.physicalLossSharePercent} İdari</strong>
                   </div>
-                  <input id="cost-phys-share" type="range" min="20" max="100" step="5" value="${f.physicalLossSharePercent}" class="w-full" />
+                  <input id="cost-phys-share" aria-label="Fiziksel kayıp payı (%)" type="range" min="20" max="100" step="5" value="${f.physicalLossSharePercent}" class="w-full" />
                 </div>
               </div>
             </div>
@@ -583,22 +583,22 @@
               ${f.energyMode === 'fizik' ? `
                 <div class="grid grid-cols-2 gap-3">
                   <div>
-                    <label class="block text-xs font-medium text-ink-2 mb-1">Basma Yüksekliği (m)</label>
+                    <label for="cost-head" class="block text-xs font-medium text-ink-2 mb-1">Basma Yüksekliği (m)</label>
                     <input id="cost-head" type="number" min="0" step="1" value="${numInputVal(f.headMeters)}" placeholder="250" class="${fieldCls}" />
                     <p class="text-[10px] text-ink-3 mt-1">Manisa ort: 250–300 m</p>
                   </div>
                   <div>
-                    <label class="block text-xs font-medium text-ink-2 mb-1">Pompa Verimi (%)</label>
+                    <label for="cost-eff" class="block text-xs font-medium text-ink-2 mb-1">Pompa Verimi (%)</label>
                     <input id="cost-eff" type="number" min="10" max="100" step="1" value="${numInputVal(f.efficiencyPercent)}" placeholder="65" class="${fieldCls}" />
                     <p class="text-[10px] text-ink-3 mt-1">Tipik aralık: %55–70</p>
                   </div>
                   <div>
-                    <label class="block text-xs font-medium text-ink-2 mb-1">Elektrik (TL/kWh)</label>
+                    <label for="cost-elec-rate" class="block text-xs font-medium text-ink-2 mb-1">Elektrik (TL/kWh)</label>
                     <input id="cost-elec-rate" type="number" min="0" step="0.01" value="${numInputVal(f.electricityTLPerKwh)}" placeholder="0" class="${fieldCls}" />
                     <p class="text-[10px] text-ink-3 mt-1">EPDK 2026: ~4,81 Sanayi</p>
                   </div>
                   <div>
-                    <label class="block text-xs font-medium text-ink-2 mb-1">Arıtma Ek (kWh/m³)</label>
+                    <label for="cost-extra-kwh" class="block text-xs font-medium text-ink-2 mb-1">Arıtma Ek (kWh/m³)</label>
                     <input id="cost-extra-kwh" type="number" min="0" step="0.01" value="${numInputVal(f.extraKwhPerM3)}" placeholder="0" class="${fieldCls}" />
                     <p class="text-[10px] text-ink-3 mt-1">Yoksa boş bırakın</p>
                   </div>
@@ -609,7 +609,7 @@
                 </div>
               ` : `
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Dönem Elektrik Faturası Toplamı (TL)</label>
+                  <label for="cost-energy-tl" class="block text-xs font-medium text-ink-2 mb-1">Dönem Elektrik Faturası Toplamı (TL)</label>
                   <input id="cost-energy-tl" type="number" min="0" step="any" value="${numInputVal(f.energyExpenseTL)}" placeholder="0" class="${fieldCls}" />
                   <p class="text-[10px] text-ink-3 mt-1">Sondaj kuyuları + arıtma + terfi toplam elektrik gideri</p>
                 </div>
@@ -621,27 +621,27 @@
               <span class="block text-xs font-bold uppercase tracking-wide text-accent">Adım 3 · 2560 Md. 23 İşletme Giderleri (TL)</span>
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Personel</label>
+                  <label for="cost-personnel" class="block text-xs font-medium text-ink-2 mb-1">Personel</label>
                   <input id="cost-personnel" type="number" min="0" step="any" value="${numInputVal(f.personnelTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">İçme Suyu Arıtma</label>
+                  <label for="cost-chemical" class="block text-xs font-medium text-ink-2 mb-1">İçme Suyu Arıtma</label>
                   <input id="cost-chemical" type="number" min="0" step="any" value="${numInputVal(f.chemicalTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Atıksu &amp; Kanalizasyon</label>
+                  <label for="cost-wastewater" class="block text-xs font-medium text-ink-2 mb-1">Atıksu &amp; Kanalizasyon</label>
                   <input id="cost-wastewater" type="number" min="0" step="any" value="${numInputVal(f.wastewaterTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Bakım &amp; Sondaj</label>
+                  <label for="cost-maintenance" class="block text-xs font-medium text-ink-2 mb-1">Bakım &amp; Sondaj</label>
                   <input id="cost-maintenance" type="number" min="0" step="any" value="${numInputVal(f.maintenanceTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Amortisman &amp; Faiz</label>
+                  <label for="cost-depreciation" class="block text-xs font-medium text-ink-2 mb-1">Amortisman &amp; Faiz</label>
                   <input id="cost-depreciation" type="number" min="0" step="any" value="${numInputVal(f.depreciationTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Diğer Yönetim</label>
+                  <label for="cost-other" class="block text-xs font-medium text-ink-2 mb-1">Diğer Yönetim</label>
                   <input id="cost-other" type="number" min="0" step="any" value="${numInputVal(f.otherTL)}" placeholder="0" class="${fieldCls}" />
                 </div>
               </div>
@@ -655,11 +655,11 @@
                 ${state.showOptional ? `
                   <div class="grid grid-cols-2 gap-3 mt-3 animate-fade-in">
                     <div>
-                      <label class="block text-xs font-medium text-ink-2 mb-1">Kâr / Yatırım Payı (%)</label>
+                      <label for="cost-profit" class="block text-xs font-medium text-ink-2 mb-1">Kâr / Yatırım Payı (%)</label>
                       <input id="cost-profit" type="number" min="0" max="100" step="0.5" value="${numInputVal(f.profitMarginPercent)}" placeholder="0" class="${fieldCls}" />
                     </div>
                     <div>
-                      <label class="block text-xs font-medium text-ink-2 mb-1">Ort. Satış Fiyatı (TL/m³)</label>
+                      <label for="cost-sale-price" class="block text-xs font-medium text-ink-2 mb-1">Ort. Satış Fiyatı (TL/m³)</label>
                       <input id="cost-sale-price" type="number" min="0" step="0.01" value="${numInputVal(f.avgSalePriceTLPerM3)}" placeholder="0" class="${fieldCls}" />
                     </div>
                   </div>
@@ -793,9 +793,9 @@
 
               <!-- Sade Senaryo Kaydetme Barı -->
               <div class="card p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <input id="cost-name" type="text" value="${esc(f.name)}" placeholder="Senaryo adı (örn. Aralık 2026 MASKİ Kesin Hesap)"
+                <input id="cost-name" aria-label="Senaryo adı" type="text" value="${esc(f.name)}" placeholder="Senaryo adı (örn. Aralık 2026 MASKİ Kesin Hesap)"
                   class="flex-1 rounded-xl border border-line bg-surface-2 px-3.5 py-2 text-xs text-ink focus:bg-surface" />
-                <input id="cost-source-note" type="text" value="${esc(f.sourceNote)}" placeholder="Kaynak notu (opsiyonel)"
+                <input id="cost-source-note" aria-label="Kaynak notu" type="text" value="${esc(f.sourceNote)}" placeholder="Kaynak notu (opsiyonel)"
                   class="sm:w-56 rounded-xl border border-line bg-surface-2 px-3.5 py-2 text-xs text-ink focus:bg-surface" />
                 <button type="button" id="cost-save-btn" ${state.savingScenario ? 'disabled' : ''}
                   class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-ok-solid hover:opacity-95 text-white text-xs font-semibold cursor-pointer shrink-0">
@@ -836,47 +836,47 @@
 
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
-                <label class="block text-xs text-ink-2 mb-1">1. Kademe Sınırı (m³)</label>
+                <label for="tar-k1s" class="block text-xs text-ink-2 mb-1">1. Kademe Sınırı (m³)</label>
                 <input id="tar-k1s" type="number" min="1" step="0.5" value="${td.kademe1Sinir}" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">2. Kademe Sınırı (m³)</label>
+                <label for="tar-k2s" class="block text-xs text-ink-2 mb-1">2. Kademe Sınırı (m³)</label>
                 <input id="tar-k2s" type="number" min="2" step="0.5" value="${td.kademe2Sinir}" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">Kademe Mantığı</label>
+                <label for="tar-mode" class="block text-xs text-ink-2 mb-1">Kademe Mantığı</label>
                 <select id="tar-mode" class="${fieldCls}">
                   <option value="dilimli" ${td.kademeModu === 'dilimli' ? 'selected' : ''}>Dilimli (Kademeli)</option>
                   <option value="tek_kademe" ${td.kademeModu === 'tek_kademe' ? 'selected' : ''}>Tek Kademe</option>
                 </select>
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">1. Kademe Fiyat (TL/m³)</label>
+                <label for="tar-k1p" class="block text-xs text-ink-2 mb-1">1. Kademe Fiyat (TL/m³)</label>
                 <input id="tar-k1p" type="number" min="0" step="0.01" value="${numInputVal(td.kademe1Fiyat)}" placeholder="0" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">2. Kademe Fiyat (TL/m³)</label>
+                <label for="tar-k2p" class="block text-xs text-ink-2 mb-1">2. Kademe Fiyat (TL/m³)</label>
                 <input id="tar-k2p" type="number" min="0" step="0.01" value="${numInputVal(td.kademe2Fiyat)}" placeholder="0" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">3. Kademe Fiyat (TL/m³)</label>
+                <label for="tar-k3p" class="block text-xs text-ink-2 mb-1">3. Kademe Fiyat (TL/m³)</label>
                 <input id="tar-k3p" type="number" min="0" step="0.01" value="${numInputVal(td.kademe3Fiyat)}" placeholder="0" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">Atıksu Oranı (%)</label>
+                <label for="tar-atiksu" class="block text-xs text-ink-2 mb-1">Atıksu Oranı (%)</label>
                 <input id="tar-atiksu" type="number" min="0" max="200" step="1" value="${numInputVal(Math.round(td.atiksuOrani * 10000) / 100)}" placeholder="50" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">ÇTV (TL/m³ · Konut 4 TL)</label>
+                <label for="tar-ctv" class="block text-xs text-ink-2 mb-1">ÇTV (TL/m³ · Konut 4 TL)</label>
                 <input id="tar-ctv" type="number" min="0" step="0.1" value="${state.bill.group === 'isyeri' ? '' : numInputVal(td.ctvBirim)}" placeholder="${state.bill.group === 'isyeri' ? '0' : '4'}" ${state.bill.group === 'isyeri' ? 'disabled' : ''} class="${fieldCls}" />
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <div>
-                  <label class="block text-xs text-ink-2 mb-1">Su KDV (%)</label>
+                  <label for="tar-sukdv" class="block text-xs text-ink-2 mb-1">Su KDV (%)</label>
                   <input id="tar-sukdv" type="number" min="0" max="50" step="1" value="${numInputVal(Math.round(td.suKdvOrani * 10000) / 100)}" placeholder="1" class="${fieldCls}" />
                 </div>
                 <div>
-                  <label class="block text-xs text-ink-2 mb-1">Atıksu KDV (%)</label>
+                  <label for="tar-atkdv" class="block text-xs text-ink-2 mb-1">Atıksu KDV (%)</label>
                   <input id="tar-atkdv" type="number" min="0" max="50" step="1" value="${numInputVal(Math.round(td.atiksuKdvOrani * 10000) / 100)}" placeholder="10" class="${fieldCls}" />
                 </div>
               </div>
@@ -904,11 +904,11 @@
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs text-ink-2 mb-1">Tüketim (m³)</label>
+                <label for="bill-cons" class="block text-xs text-ink-2 mb-1">Tüketim (m³)</label>
                 <input id="bill-cons" type="number" min="0" step="0.5" value="${state.bill.consumptionM3}" class="${fieldCls}" />
               </div>
               <div>
-                <label class="block text-xs text-ink-2 mb-1">Okuma Süresi (gün)</label>
+                <label for="bill-days" class="block text-xs text-ink-2 mb-1">Okuma Süresi (gün)</label>
                 <input id="bill-days" type="number" min="1" max="365" step="1" value="${state.bill.readingDays}" class="${fieldCls}" />
               </div>
             </div>

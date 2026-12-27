@@ -39,6 +39,27 @@ function envVal(string $key, string $default = ''): string
     return $dot[$key] ?? $default;
 }
 
+/**
+ * APP_ENV yazılmışsa ona uyulur. Yazılmamışsa yalnızca bu bilgisayardan açılan site geliştirme sayılır;
+ * ayarı unutulmuş bir sunucuda demo şifreleri ve ekrandaki doğrulama kodu açık kalmaz.
+ */
+function isProduction(): bool
+{
+    $env = strtolower(envVal('APP_ENV', ''));
+    if ($env !== '') {
+        return $env === 'production';
+    }
+    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $host = strtolower((string) preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost')));
+    return !in_array($remote, ['127.0.0.1', '::1'], true) || !in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
+}
+
+/** Hazır yetkili hesapların örnek adresleri gerçek bir kuruma aittir; bu adreslere hiçbir zaman e-posta gitmez. */
+function isPlaceholderEmail(string $email): bool
+{
+    return in_array(strtolower(trim($email)), ['belediye@manisa.bel.tr', 'admin@manisa.bel.tr'], true);
+}
+
 function buildVerificationEmailPayload(string $fullName, string $code, int $expiresMinutes, string $purpose = 'kayit'): array
 {
     $safeName = str_replace(['<', '>'], '', $fullName);
@@ -139,7 +160,10 @@ function sendVerificationEmail(string $toEmail, string $fullName, string $code, 
     $rawFrom = envVal('SMTP_FROM', $user ? "SuyumGüvende <{$user}>" : '');
 
     if ($user === '' || $pass === '') {
-        return ['delivered' => false, 'mode' => 'dev_console', 'devCode' => $code];
+        return ['delivered' => false, 'mode' => 'dev_console'];
+    }
+    if (isPlaceholderEmail($toEmail)) {
+        return ['delivered' => false, 'mode' => 'smtp'];
     }
 
     $msg = buildVerificationEmailPayload($fullName, $code, $expiresMinutes, $purpose);
@@ -149,7 +173,7 @@ function sendVerificationEmail(string $toEmail, string $fullName, string $code, 
     $ctx = stream_context_create([
         'ssl' => [
             'verify_peer' => true,
-            'verify_peer_name' => true,
+            'verify_peer_name' => true, 'peer_name' => $host,
             'SNI_enabled' => true,
         ],
     ]);
@@ -230,7 +254,6 @@ function sendVerificationEmail(string $toEmail, string $fullName, string $code, 
     return [
         'delivered' => true,
         'mode' => 'smtp',
-        'senderEmail' => $user,
     ];
 }
 
@@ -246,13 +269,16 @@ function sendSmtpHtmlEmail(string $toEmail, string $subject, string $textBody, s
     if ($user === '' || $pass === '') {
         return ['delivered' => false, 'mode' => 'dev_console'];
     }
+    if (isPlaceholderEmail($toEmail)) {
+        return ['delivered' => false, 'mode' => 'smtp'];
+    }
 
     [$fromName, $fromAddr] = parseFromHeader($rawFrom, $user);
     $remote = ($secure ? 'ssl://' : 'tcp://') . $host . ':' . $port;
     $ctx = stream_context_create([
         'ssl' => [
             'verify_peer' => true,
-            'verify_peer_name' => true,
+            'verify_peer_name' => true, 'peer_name' => $host,
             'SNI_enabled' => true,
         ],
     ]);
@@ -323,7 +349,7 @@ function sendSmtpHtmlEmail(string $toEmail, string $subject, string $textBody, s
         fclose($fp);
     }
 
-    return ['delivered' => true, 'mode' => 'smtp', 'senderEmail' => $user];
+    return ['delivered' => true, 'mode' => 'smtp'];
 }
 
 function sendLeakStatusEmail(string $toEmail, string $fullName, string $reportId, string $neighborhood, int $stage, string $stageTitle, string $team, string $note): array

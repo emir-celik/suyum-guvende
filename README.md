@@ -61,7 +61,35 @@ Ardından tarayıcıda `http://localhost:8000` adresini açın.
 
 ### Yöntem 3 — Apache / XAMPP / WAMP / Laragon
 
-Proje klasörünü `htdocs` veya `www` dizinine kopyalayın. Kök dizindeki `.htaccess` dosyası yönlendirmeyi ve hassas dizin korumasını otomatik olarak üstlenir.
+Proje klasörünü `htdocs` veya `www` dizinine kopyalayın. Kök dizindeki `.htaccess` dosyası yönlendirmeyi ve hassas dizin korumasını otomatik olarak üstlenir. Alt klasörde (`http://localhost/su/`) de çalışır.
+
+### Yayın Ortamı Ayarları (`.env`)
+
+| Değişken | Ne işe yarar |
+| :--- | :--- |
+| `APP_ENV=production` | Ekranda doğrulama kodu gösterimini ve varsayılan demo şifrelerini kapatır |
+| `SUYUM_SITE_URL` | Canonical, Open Graph ve sitemap adreslerinde kullanılan site adresi |
+| `SUYUM_AUTH_SECRET` | Oturum ve kod imzalarının anahtarı |
+| `SUYUM_MUNICIPALITY_PASSWORD`, `SUYUM_ADMIN_PASSWORD` | İlk kurulumda oluşan belediye ve yönetici hesaplarının şifresi |
+| `SUYUM_ADMIN_EMAIL` | Yönetici hesabının gerçek e-postası; yazılmazsa şifre sıfırlama kodu gönderilmez |
+| `SUYUM_DB_JOURNAL=DELETE` | Ağ diski kullanan paylaşımlı sunucular için SQLite günlük modu |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Doğrulama e-postaları |
+
+Örnek dosya: `env.ornek.txt`. `APP_ENV` yazılmazsa site yalnızca `localhost` üzerinden açıldığında geliştirme modunda çalışır, başka her adreste yayın kuralları geçerlidir.
+
+**Ücretsiz paylaşımlı sunucu (ör. InfinityFree):** `PUT`, `PATCH` ve `DELETE` engelli olabilir; arayüz bunları `X-HTTP-Method-Override` başlığıyla `POST` içinde gönderir. E-posta için `SMTP_PORT=587` ve `SMTP_SECURE=false` (STARTTLS) kullanılır.
+
+**Kendi bilgisayarından geçici yayın:** `yayinla.bat`, siteyi yayın modunda başlatıp Cloudflare Tunnel ile geçici bir HTTPS adresi açar (`cloudflared` gerekir).
+
+Üretimde personel şifreleri tanımlanmazsa kurulum rastgele şifre üretir; varsayılan demo şifreleriyle giriş reddedilir. Yayından önce `/kvkk`, `/gizlilik` ve `/kosullar` sayfalarındaki taslak metinler hukukçu onayından geçmeli, veri sorumlusu ve iletişim bilgileri doldurulmalıdır.
+
+### Stil Dosyasını Yeniden Üretme
+
+Çalıştırmak için derleme gerekmez. Kodda yeni bir Tailwind sınıfı kullanılırsa `assets/css/tailwind.min.css` yeniden üretilir:
+
+```bash
+npx tailwindcss@3.4.17 -c tools/tailwind.config.js -i tools/tailwind.css -o assets/css/tailwind.min.css --minify
+```
 
 ---
 
@@ -92,8 +120,8 @@ flowchart LR
     SQLITE[("SQLite WAL<br/>data/suyum.sqlite")]
     JSON[("Başlangıç & Coğrafi Veri<br/>water_data.json + public/*.geojson")]
 
-    UI <-->|"Fetch JSON / Bearer Token / SSE"| RT
-    RT -->|"403 Engeli: .env, data/, includes/"| RT
+    UI <-->|"Fetch JSON / HttpOnly çerez / SSE"| RT
+    RT -->|"403 Engeli: .env, .git/, data/, includes/, tools/, reports/"| RT
     RT -->|"/api/*"| API
     RT -->|"Statik & Kabuk"| UI
     API --> AUTH
@@ -107,15 +135,15 @@ flowchart LR
 ### İstek Yaşam Döngüsü (Request Lifecycle)
 
 1. **Giriş Kapısı (`router.php` & `.htaccess`):**
-   - `.env`, `.htaccess`, `data/` (SQLite veritabanı dosyası dahil) ve `includes/` dizinlerine doğrudan gelen tüm HTTP isteklerini `403 Forbidden` ile reddeder.
+   - `.env`, `.htaccess`, `.git/`, `.claude/`, `data/`, `includes/`, `tools/`, `reports/`, `research_notes/`, `README.md`, `.bat` ve `.pdf` isteklerini `403 Forbidden` ile reddeder. `assets/` ve `public/` dışındaki hiçbir dosya doğrudan sunulmaz.
    - `/api` ile başlayan veya `api/index.php?route=...` biçimindeki istekleri merkezi API'ye iletir.
-   - Mevcut statik dosyaları (`assets/`, `public/`) doğrudan sunar; diğer tüm yolları SPA kabuğu olan `index.php` dosyasına yönlendirir.
+   - Statik dosyaları önbellek başlıklarıyla sunar; `/sss`, `/metodoloji`, `/hakkinda`, `/kvkk`, `/gizlilik`, `/kosullar`, `robots.txt` ve `sitemap.xml` yanıtlarını `includes/pages.php` üretir. Bilinmeyen adresler gerçek `404` döner.
 2. **İstemci Başlatma (`assets/js/app.js`):**
-   - Sayfa açıldığında `localStorage` üzerindeki oturum kontrol edilir; token varsa `GET /auth/me` ile geçerliliği doğrulanır (`401` dönerse oturum temizlenir ve giriş ekranına düşülür).
-   - Oturum doğrulandığında `Promise.all` ile **7 temel veri kaynağı** (`/water-balance`, `/districts`, `/neighborhoods`, `/map-points`, `/rainfall`, `/households/ÖRNEK-0001`, `/leak-reports`) paralel olarak çekilir ve aktif sekme render edilir.
+   - Site üyelere açıktır: oturum yoksa giriş / kayıt ekranı gösterilir. Tek bir `GET /bootstrap` isteği oturum durumunu, oturum varsa ekranın verilerini de getirir.
+   - Modül dosyaları, MapLibre ve Chart.js ilgili sekme açıldığında yüklenir. Kütüphaneler ve yazı tipi `assets/vendor/` içindedir.
 3. **Otomatik Şema Kurulumu ve Seed (`includes/db.php`):**
    - `getDb()` ilk çağrıldığında `data/suyum.sqlite` bağlantısını açar, `PRAGMA foreign_keys = ON` ve `PRAGMA journal_mode = WAL` ayarlarını etkinleştirir.
-   - Veritabanı boşsa `initSchemaAndSeed()` tek bir **transaction** içinde 8 tabloyu oluşturur ve `data/water_data.json` içindeki 17 ilçe, mahalleler, örnek hane saatlik ölçümleri ile başlangıç kaçak noktalarını tablolara yazar.
+   - Veritabanı boşsa `initSchemaAndSeed()` tek bir **transaction** içinde tabloları oluşturur ve `data/water_data.json` içindeki 17 ilçe, mahalleler, örnek hane saatlik ölçümleri ile başlangıç kaçak noktalarını tablolara yazar.
 4. **Canlı Telemetri Akışı (`GET /stream/telemetry`):**
    - **Server-Sent Events (SSE)** (`text/event-stream`) protokolüyle Gördes İletim Hattı debisi, Demirköprü Barajı doluluk oranı, Yunusemre DMA basıncı ve MNF gece debisi verilerini gerçek zamanlı akış simülasyonu olarak arayüze taşır.
 
@@ -128,12 +156,15 @@ flowchart LR
 - Açık/koyu tema tercihi (`suyum.theme`) sayfa yüklenmeden önce `<head>` içinde uygulanarak ekran parlaması (FOUC) önlenir.
 
 ### 2) Su Haritası ve Kaçak İhbarı (`assets/js/watermap.js`)
-- **Leaflet.js** üzerinde `public/manisa-mask.geojson` (Manisa dışı maskeleme), `manisa-districts.geojson` (17 ilçe sınırı) ve `manisa-neighborhoods.geojson` (mahalle sınırları) katmanlarını çizer.
-- **7 Kategori Filtresi:** Tümü, Su Depoları, Çeşmeler, Kaçaklar, Arızalar, Yağmur Suyu Noktaları ve Su Kesintileri.
-- **Konumlu İhbar Oluşturma:** Vatandaş haritadan nokta seçip mahalle, sokak, açıklama, önem derecesi (`low`, `medium`, `high`) ve en fazla 3 fotoğraf (`JPEG/PNG/WebP`) ekleyerek ihbar açabilir. Sunucu her ihbar için tekil bir `deleteToken` üretir; böylece vatandaş yalnızca kendi oluşturduğu ihbarı silebilir.
+- **MapLibre GL JS** üzerinde renkli sokak haritası kullanılır: açık temada **OpenFreeMap Liberty**, koyu temada **VersaTiles Colorful Dark** (OpenStreetMap verisi, anahtar gerektirmez; `assets/js/basemap.js`). Üzerine `public/manisa-mask.geojson` (Manisa dışı maskeleme) ve `manisa-districts.geojson` (17 ilçe sınırı) katmanları çizilir.
+- `tools/update-osm-water.php` OpenStreetMap çeşme/depo kayıtlarını `data/osm_water_points.json` dosyasına indirir; bu dosya şu an haritada gösterilmez.
+- Kurulumla gelen tanıtım ihbarları ve kesintileri haritada **Örnek kayıt** olarak etiketlenir.
+- **7 Kategori Filtresi:** Tümü, İhbarlar, Su Kesintileri, Arızalar, Çeşmeler, Su Depoları ve Yağmur Suyu.
+- **Konumlu İhbar Oluşturma:** Vatandaş haritadan nokta seçip mahalle, sokak, açıklama, önem derecesi (`low`, `medium`, `high`) ve en fazla 3 fotoğraf (`JPEG/PNG/WebP`) ekleyerek ihbar açabilir. İhbarın aşaması **İhbarlarım** sekmesinden izlenir. İhbarı yalnızca sahibi veya belediye silebilir; fotoğrafları da yalnızca onlar görür.
 
 ### 3) Hane Takibi — AquaGuard (`assets/js/aquaguard.js`)
 - Akıllı su sayacı (AMI) verilerini simüle eden 4 farklı hane profili içerir (ör. *Rezervuar Sızıntısı* senaryosu).
+- **Yaşlı Bakım** bildirimi göndermek için kullanıcının geri alınabilir açık rızası gerekir; rıza `RizaKaydi` tablosunda zaman damgasıyla tutulur.
 - Saatlik tüketim eğrisini normal tüketim profiliyle Chart.js üzerinde karşılaştırır, MNF eşiği aşıldığında sızıntı uyarısı ve günlük/aylık kayıp litre hesabını üretir.
 
 ### 4) Yağmur Suyu Hasadı — RainSave (`assets/js/rainsave.js`)
@@ -147,11 +178,12 @@ flowchart LR
 ### 6) Belediye / MASKİ Operasyon Paneli (`assets/js/admin.js`)
 - Yalnızca belediye ve yönetici oturumlarında açılır.
 - Sahadan gelen kaçak ihbarlarını **4 aşamalı operasyonel süreç** ile yönetir:
-  1. *İhbar Alındı & Doğrulama* (`received`)
-  2. *Saha Ekibi Sevk & Tespit* (`reviewing`)
-  3. *Hat İzolasyonu & Onarım* (`reviewing`)
-  4. *Basınç Testi & Çözüldü* (`resolved`)
-- Her aşama geçişinde atanan saha ekibi, operasyon notu, işlemi yapan yetkili ve zaman damgası `stage_history` alanında kayıt altına alınır. Ayrıca ilçe bazlı verilen/ölçülen su miktarları ve kullanıcı hesapları bu panelden güncellenir.
+  1. *İhbar alındı* (`received`)
+  2. *Ekip yönlendirildi* (`reviewing`)
+  3. *Onarım sürüyor* (`reviewing`)
+  4. *Arıza giderildi* (`resolved`)
+- Aşama adları, yapılacaklar listesi ve hazır notlar tek dosyada (`assets/js/stages.js`) durur; yönetim, harita ve İhbarlarım ekranları aynı tanımı kullanır. İşaretlenen adımlar `stage_checks` alanına yazılır.
+- Her aşama geçişinde atanan saha ekibi, operasyon notu, işlemi yapan yetkili ve zaman damgası `stage_history` alanında kayıt altına alınır. Ayrıca ilçe bazlı verilen/ölçülen su miktarları ve kullanıcı hesapları bu panelden güncellenir. **Denetim & Kullanım** sekmesi, kişisel veri içermeyen günlük sayaçlardan (`UrunOlayi`) kullanım hunisini gösterir.
 
 ---
 
@@ -309,10 +341,17 @@ erDiagram
 
 ## 8. Güvenlik ve Kimlik Doğrulama Mantığı
 
-- **Güçlü Parola Politikası ve Hashleme:** Şifreler en az 8 karakter olmalı; büyük harf, küçük harf, rakam ve özel karakter içermelidir (`isValidPassword`). Parolalar `password_hash(..., PASSWORD_DEFAULT)` (bcrypt) ile tuzlanarak saklanır.
+- **Parola Politikası ve Hashleme:** Vatandaş şifresi en az 8 karakter, bir harf ve bir rakam içerir. Belediye ve yönetici şifrelerinde büyük/küçük harf, rakam ve özel karakter zorunludur (`isValidPassword`). Parolalar `password_hash(..., PASSWORD_DEFAULT)` (bcrypt) ile tuzlanarak saklanır.
 - **6 Haneli OTP Doğrulama:** `random_int(100000, 999999)` ile üretilen kodlar veritabanında düz metin olarak değil, `HMAC-SHA256` özeti (`KodOzeti`) olarak tutulur; 10 dakika geçerlilik süresi ve en fazla 5 hatalı deneme sınırı vardır.
-- **Stateless Bearer Token:** Giriş sonrasında `iat` ve `exp` (24 saat) içeren JSON yükü Base64Url ile kodlanıp `HMAC-SHA256` ile imzalanır. İmza doğrulamasında zamanlama saldırılarına (timing attack) karşı `hash_equals()` kullanılır.
-- **Yetkilendirme ve İhbar Silme Koruması:** Belediye işlemleri `requireAuthUser(true)` ile korunur. Vatandaş ihbarlarında ise yalnızca ihbarı açan tarayıcıya dönen `deleteToken` değerinin `HMAC-SHA256` karşılığı eşleşirse silme izni verilir.
+- **Oturum Çerezi:** Giriş sonrasında 24 saat geçerli, `HMAC-SHA256` imzalı oturum `HttpOnly; SameSite=Lax` (HTTPS'te `Secure`) çerezinde tutulur; JavaScript okuyamaz. Çerezle yapılan yazma isteklerinde `X-Requested-With: SuyumGuvende` başlığı aranır.
+- **Hız Sınırı ve Tek Tip Yanıt:** Kayıt, giriş, kod gönderme/doğrulama ve ihbar gönderme sınırlıdır (`429`). Yanıtlar bir e-postanın kayıtlı olup olmadığını açıklamaz.
+- **Oturum İptali:** Her istekte hesap veritabanından doğrulanır; hesap pasifleşince, silinince veya şifre değişince eski oturumlar düşer, rol değişikliği hemen geçerli olur.
+- **E-posta Kötüye Kullanımı:** Alıcı başına saatlik, site genelinde günlük e-posta tavanı vardır; yakın bildirimi e-postasında internet adresi kullanılamaz.
+- **Yüklenen Fotoğraflar:** Dosyanın gerçekten JPEG, PNG veya WebP olduğu içeriğinden doğrulanır.
+- **Üyelik Zorunluluğu:** `/auth/*`, `/bootstrap`, `/health` ve `/analytics/event` dışındaki tüm API uçları oturum ister (`401`). Bilgi ve KVKK sayfaları herkese açıktır.
+- **Sahiplik Kontrolü:** Yakın bildirimleri ve hane ölçümleri yalnızca sahibine veya belediyeye açıktır.
+- **Güvenlik Başlıkları:** Nonce kullanan `Content-Security-Policy`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` ve HTTPS'te `Strict-Transport-Security` (`includes/site.php`).
+- **Yetkilendirme ve İhbar Silme Koruması:** Belediye işlemleri `requireAuthUser(true)` ile korunur. Vatandaş yalnızca kendi hesabından açtığı ihbarı silebilir.
 - **SQL Injection & XSS Önlemleri:** Tüm SQL sorgularında PDO `prepare()` parametreli sorgular, arayüzde dinamik metinlerde `esc()` HTML kaçış fonksiyonu ve API yanıtlarında `X-Content-Type-Options: nosniff` başlığı kullanılır.
 
 ---
@@ -325,13 +364,16 @@ Tüm uç noktalar `api/index.php?route=/...` veya `/api/...` üzerinden JSON yan
 | :--- | :--- | :--- |
 | **Sağlık** | `GET /health`, `GET /ready` | Servis durum kontrolü |
 | **Kimlik** | `POST /auth/register`, `/auth/verify-email`, `/auth/resend-code` | Vatandaş kaydı ve 6 haneli e-posta doğrulaması |
-| **Oturum** | `POST /auth/login`, `/auth/municipality`, `/auth/forgot-password`, `/auth/reset-password`, `GET /auth/me` | Giriş, şifre sıfırlama ve aktif oturum doğrulama |
+| **Oturum** | `POST /auth/login`, `/auth/municipality`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/logout`, `GET /auth/me` | Giriş, şifre sıfırlama ve aktif oturum doğrulama |
+| **Açılış** | `GET /bootstrap` | Oturum durumu ve açılış verileri tek yanıtta |
 | **Kullanıcı Yönetimi** | `GET /auth/admin/users`, `PATCH /auth/admin/users/{id}`, `DELETE /auth/admin/users/{id}` | Kullanıcı listeleme, rol/aktiflik güncelleme ve silme (Belediye/Yönetici) |
 | **Su Dengesi** | `GET /water-balance`, `PATCH /water-balance/{district}`, `GET /water-balance/neighborhoods` | İl/ilçe bazlı su dengesi okuma ve güncelleme |
 | **Harita & Coğrafya** | `GET /districts`, `/neighborhoods`, `/map-points`, `/geo/districts`, `/geo/neighborhoods` | İlçe/mahalle verileri, harita noktaları ve GeoJSON sınırları |
 | **Yağış** | `GET /rainfall`, `GET /rainfall/forecast` | Manisa 12 aylık yağış ortalamaları ve 7 günlük tahmin |
 | **Hane & Telemetri** | `GET /households/{id}`, `GET/POST /households/{id}/readings`, `GET /households/{id}/night-leak`, `GET /stream/telemetry` | Saatlik sayaç ölçümleri, MNF gece kaçağı analizi ve SSE canlı telemetri |
 | **Hesaplama & Kayıt** | `POST /calc/water-balance`, `/calc/rain-harvest`, `/calc/nexus`, `/calc/scenario`, `GET/POST /harvest-simulations` | Sunucu taraflı hesaplama servisleri ve yağmur hasadı kayıtları |
+| **Rıza & Yakın Bildirimi** | `GET/POST /consents/elder`, `GET/POST /elder-notifications`, `PATCH /elder-notifications/{id}/feedback` | Açık rıza kaydı ve yakına bildirim |
+| **Kullanım Ölçümü** | `POST /analytics/event`, `GET /admin/funnel` | Kişisel veri içermeyen sayaçlar ve belediye özeti |
 | **Kaçak İhbarları** | `GET/POST /leak-reports`, `GET /leak-reports/{id}/photos`, `PATCH /leak-reports/{id}`, `DELETE /leak-reports/{id}` | İhbar oluşturma, fotoğraf görüntüleme, 4 aşamalı güncelleme ve silme |
 
 ---
@@ -347,16 +389,22 @@ suyum-guvende/
 ├── api/
 │   └── index.php               # Merkezi REST API uç noktaları ve SSE telemetri akışı
 ├── includes/
-│   ├── db.php                  # SQLite bağlantısı (WAL), 8 tablo şeması ve otomatik seed
-│   ├── auth.php                # Parola doğrulama, HMAC-SHA256 token ve OTP fonksiyonları
+│   ├── db.php                  # SQLite bağlantısı (WAL), tablo şeması ve otomatik seed
+│   ├── auth.php                # Parola, oturum çerezi, OTP, hız sınırı ve rıza fonksiyonları
 │   ├── calculations.php        # Su dengesi, MNF, yağmur hasadı, Nexus ve senaryo modelleri
+│   ├── site.php                # Sayfa başlıkları, SEO etiketleri ve güvenlik başlıkları
+│   ├── pages.php               # SSS, metodoloji, yasal sayfalar, 404, robots ve sitemap
 │   └── mailer.php              # .env okuyucu ve soket tabanlı SMTP e-posta gönderici
 ├── assets/
 │   ├── css/style.css           # Açık/koyu tema değişkenleri ve özel harita/arayüz stilleri
+│   ├── css/tailwind.min.css    # Derlenmiş Tailwind sınıfları
+│   ├── vendor/                 # MapLibre, Chart.js, Lucide ve yazı tipi (yerel)
 │   └── js/
 │       ├── api.js              # Fetch sarmalayıcı, oturum/tema yönetimi, XSS ve Chart yardımcıları
 │       ├── auth.js             # Giriş, kayıt, 6 haneli kod doğrulama ve şifre sıfırlama ekranı
-│       ├── watermap.js         # Leaflet harita, GeoJSON katmanları ve kaçak ihbar formu
+│       ├── basemap.js          # MapLibre ortak harita altlığı
+│       ├── mapicons.js         # Haritanın ikon seti, küme halkaları ve ilçe etiketleri
+│       ├── watermap.js         # Su haritası, ihbar listesi ve GeoJSON katmanları
 │       ├── aquaguard.js        # Hane akıllı sayaç profilleri ve gece kaçağı (MNF) analizi
 │       ├── aquacity.js         # Manisa şehir ölçeği su/enerji/karbon tasarruf simülatörü
 │       ├── rainsave.js         # Çatı ve depo bazlı yağmur suyu hasadı hesaplayıcı
@@ -364,7 +412,11 @@ suyum-guvende/
 │       └── app.js              # Ana uygulama durumu, paralel veri yükleme ve sekme yönetimi
 ├── data/
 │   ├── water_data.json         # Manisa 17 ilçe, mahalle, yağış ve başlangıç harita verileri
+│   ├── osm_water_points.json   # OpenStreetMap çeşme ve su yapıları (ODbL)
 │   └── suyum.sqlite            # İlk çalıştırmada otomatik oluşan SQLite veritabanı (gitignore)
+├── tools/
+│   ├── tailwind.config.js      # Stil derleme ayarı (tailwind.css ile)
+│   └── update-osm-water.php    # Çeşme/depo verisini OpenStreetMap'ten yeniler
 └── public/
     ├── favicon.svg             # Uygulama ikonu
     ├── images/                 # Arka plan görselleri

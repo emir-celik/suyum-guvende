@@ -206,7 +206,7 @@
           <p class="text-xs leading-relaxed text-ink-2">
             ${totalMm === 0
               ? 'Önümüzdeki 7 günde yağış beklenmiyor; bu çatıdan su toplanmaz.'
-              : `Toplam <strong class="text-ink">${totalMm} mm</strong> beklenirse ${state.roofArea} m² çatıdan (%${Math.round(fRes.runoffCoefficient * 100)} verimle) yaklaşık <strong class="text-ink">${formatNum(fRes.harvestableLitres)} L</strong> akar; ${formatNum(state.tankCapacity)} L depoda yaklaşık <strong class="text-ink">${formatNum(fRes.storedLitres)} L</strong> saklanabilir (≈ ₺${fRes.savingsTL}).${fRes.overflowLitres > 0 ? ` Yaklaşık ${formatNum(fRes.overflowLitres)} L taşar.` : ''}`
+              : `Toplam <strong class="text-ink">${totalMm} mm</strong> beklenirse ${state.roofArea} m² çatıdan (%${Math.round(fRes.runoffCoefficient * 100)} verimle) yaklaşık <strong class="text-ink">${formatNum(fRes.harvestableLitres)} L</strong> akar; ${formatNum(state.tankCapacity)} L depoda yaklaşık <strong class="text-ink">${formatNum(fRes.storedLitres)} L</strong> saklanabilir (≈ ${fRes.savingsTL} TL).${fRes.overflowLitres > 0 ? ` Yaklaşık ${formatNum(fRes.overflowLitres)} L taşar.` : ''}`
             }
           </p>
 
@@ -256,7 +256,7 @@
               </div>
               <button type="submit" ${canSave ? '' : 'disabled'}
                 class="rounded-lg bg-accent-solid hover:bg-accent-solid-hover px-4 py-2 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50">
-                ${state.savePending ? 'Kaydediliyor…' : 'Hesabı kaydet'}
+                ${state.savePending ? 'Kaydediliyor…' : 'Hasat Sonucunu Mahalleme Kaydet'}
               </button>
             </form>
           `}
@@ -329,7 +329,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="card p-5 rounded-xl border-l-4 border-l-ok-solid">
             <span class="text-[11px] font-bold text-ink-3 uppercase tracking-wider block">Aylık Fatura İndirimi</span>
-            <div class="text-2xl font-semibold text-ok mt-1">₺${monthly.savingsTL.toFixed(0)} TL</div>
+            <div class="text-2xl font-semibold text-ok mt-1">${monthly.savingsTL.toFixed(0)} TL</div>
             <p class="text-[11px] text-ink-3 mt-1">${esc(state.selectedMonth)} ayı için</p>
           </div>
 
@@ -341,7 +341,7 @@
 
           <div class="card p-5 rounded-xl border-l-4 border-l-warn-solid">
             <span class="text-[11px] font-bold text-ink-3 uppercase tracking-wider block">Yıllık Bütçe Tasarrufu</span>
-            <div class="text-2xl font-semibold text-warn mt-1">₺${yearly.savingsTL.toFixed(0)} TL</div>
+            <div class="text-2xl font-semibold text-warn mt-1">${yearly.savingsTL.toFixed(0)} TL</div>
             <p class="text-[11px] text-ink-3 mt-1">MASKİ tarifesiyle</p>
           </div>
         </div>
@@ -409,7 +409,7 @@
                 </div>
                 <div class="text-xl font-semibold text-ok mt-1">%${coveragePct}</div>
                 <p class="text-[11px] text-ink-3 mt-0.5">
-                  Tahmini sistem: ₺${formatNum(estimatedSetupCostTL)} ${paybackYears ? `(~${paybackYears.toFixed(1)} yıl)` : ''}
+                  Tahmini sistem: ${formatNum(estimatedSetupCostTL)} TL ${paybackYears ? `(~${paybackYears.toFixed(1)} yıl)` : ''}
                 </p>
               </div>
 
@@ -482,7 +482,7 @@
       });
 
       const priceBadge = document.getElementById('rs-lbl-price');
-      if (priceBadge) priceBadge.textContent = `₺${state.unitPricePerM3}/m³`;
+      if (priceBadge) priceBadge.textContent = `${state.unitPricePerM3} TL/m³`;
       const slPrice = document.getElementById('rs-sl-price');
       if (slPrice) slPrice.style.cssText = sliderTrackStyle(state.unitPricePerM3, 20, 75);
 
@@ -524,10 +524,10 @@
         const kpiYearM3 = document.getElementById('rs-kpi-year-m3');
         const kpiYearL = document.getElementById('rs-kpi-year-l');
         const kpiYearTL = document.getElementById('rs-kpi-year-tl');
-        if (kpiMonth) kpiMonth.textContent = `₺${monthly.savingsTL.toFixed(0)} TL`;
+        if (kpiMonth) kpiMonth.textContent = `${monthly.savingsTL.toFixed(0)} TL`;
         if (kpiYearM3) kpiYearM3.textContent = `${(yearly.harvestableLitres / 1000).toFixed(1)} m³`;
         if (kpiYearL) kpiYearL.textContent = `${formatNum(yearly.harvestableLitres)} Litre / Yıl`;
-        if (kpiYearTL) kpiYearTL.textContent = `₺${yearly.savingsTL.toFixed(0)} TL`;
+        if (kpiYearTL) kpiYearTL.textContent = `${yearly.savingsTL.toFixed(0)} TL`;
 
         const fcWrap = document.getElementById('rs-forecast-wrap');
         if (fcWrap) {
@@ -550,7 +550,7 @@
         if (autoEl) autoEl.textContent = `${autonomyDays.toFixed(1)} gün`;
         if (autoSubEl) autoSubEl.textContent = `${state.selectedMonth} ayı birikimiyle (${scenario.label.toLowerCase()})`;
         if (covEl) covEl.textContent = `%${coveragePct}`;
-        if (covSubEl) covSubEl.textContent = `Tahmini sistem: ₺${formatNum(estimatedSetupCostTL)} ${paybackYears ? `(~${paybackYears.toFixed(1)} yıl)` : ''}`;
+        if (covSubEl) covSubEl.textContent = `Tahmini sistem: ${formatNum(estimatedSetupCostTL)} TL ${paybackYears ? `(~${paybackYears.toFixed(1)} yıl)` : ''}`;
         if (co2El) co2El.textContent = `${co2SavedKg.toFixed(1)} kg CO₂`;
       }
 
@@ -589,7 +589,7 @@
         data: {
           labels: chartData.map((d) => d.month),
           datasets: [
-            { label: 'Depolanan', data: chartData.map((d) => d.depolanan), backgroundColor: '#0d5bab', hoverBackgroundColor: '#0a4a8d', borderRadius: 4, stack: 'a' },
+            { label: 'Depolanan', data: chartData.map((d) => d.depolanan), backgroundColor: '#2a6496', hoverBackgroundColor: '#225480', borderRadius: 4, stack: 'a' },
             { label: 'Taşan', data: chartData.map((d) => d.tasan), backgroundColor: '#c26a19', hoverBackgroundColor: '#9a5111', borderRadius: 4, stack: 'a' },
           ],
         },
@@ -749,7 +749,7 @@
                   <div class="space-y-1.5">
                     <div class="flex justify-between text-xs">
                       <span class="text-ink-2 font-semibold">Birim Tarife:</span>
-                      <span id="rs-lbl-price" class="font-semibold text-accent">₺${state.unitPricePerM3}/m³</span>
+                      <span id="rs-lbl-price" class="font-semibold text-accent">${state.unitPricePerM3} TL/m³</span>
                     </div>
                     <input id="rs-sl-price" type="range" aria-label="Su birim fiyatı (TL/m³)" min="20" max="75" step="5" value="${state.unitPricePerM3}"
                       style="${sliderTrackStyle(state.unitPricePerM3, 20, 75)}"
@@ -855,7 +855,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div class="card p-5 rounded-xl border-l-4 border-l-ok-solid">
                   <span class="text-[11px] font-bold text-ink-3 uppercase tracking-wider block">Aylık Fatura İndirimi</span>
-                  <div id="rs-kpi-month" class="text-2xl font-semibold text-ok mt-1">₺${monthly.savingsTL.toFixed(0)} TL</div>
+                  <div id="rs-kpi-month" class="text-2xl font-semibold text-ok mt-1">${monthly.savingsTL.toFixed(0)} TL</div>
                   <p class="text-[11px] text-ink-3 mt-1">${esc(state.selectedMonth)} ayı için</p>
                 </div>
 
@@ -867,7 +867,7 @@
 
                 <div class="card p-5 rounded-xl border-l-4 border-l-warn-solid">
                   <span class="text-[11px] font-bold text-ink-3 uppercase tracking-wider block">Yıllık Bütçe Tasarrufu</span>
-                  <div id="rs-kpi-year-tl" class="text-2xl font-semibold text-warn mt-1">₺${yearly.savingsTL.toFixed(0)} TL</div>
+                  <div id="rs-kpi-year-tl" class="text-2xl font-semibold text-warn mt-1">${yearly.savingsTL.toFixed(0)} TL</div>
                   <p class="text-[11px] text-ink-3 mt-1">MASKİ tarifesiyle</p>
                 </div>
               </div>
@@ -933,7 +933,7 @@
                       </div>
                       <div id="rs-cov-pct" class="text-xl font-semibold text-ok mt-1">%${coveragePct}</div>
                       <p id="rs-cov-sub" class="text-[11px] text-ink-3 mt-0.5">
-                        Tahmini sistem: ₺${formatNum(estimatedSetupCostTL)} ${paybackYears ? `(~${paybackYears.toFixed(1)} yıl)` : ''}
+                        Tahmini sistem: ${formatNum(estimatedSetupCostTL)} TL ${paybackYears ? `(~${paybackYears.toFixed(1)} yıl)` : ''}
                       </p>
                     </div>
 
@@ -973,6 +973,7 @@
       document.getElementById('rs-save-neigh')?.addEventListener('change', (e) => {
         state.selectedDbNeighId = Number(e.target.value);
       });
+
       document.getElementById('rs-save-form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const neighId = state.selectedDbNeighId ?? state.dbNeighborhoods[0]?.MahalleId;

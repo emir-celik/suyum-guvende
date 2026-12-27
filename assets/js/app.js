@@ -1,23 +1,42 @@
 (() => {
   const {
     apiFetch,
-    clearSession,
+    apiUrl,
+    asset,
+    attachDialog,
+    closeAllModals,
     esc,
+    formatWhen,
     formatCurrencyShort,
     formatLitresShort,
     getTheme,
-    loadMyReports,
-    loadSession,
+    loadModule,
+    modalRoot: getModalRoot,
     refreshIcons,
-    saveMyReports,
     toggleTheme,
+    track,
   } = window.SuyumApi;
+
+  const TITLES = window.SUYUM?.titles || {};
+  const BASE = window.SUYUM?.base || '';
+  const TAB_IDS = ['watermap', 'aquaguard', 'aquacity', 'rainsave', 'myreports', 'cost', 'admin'];
+  const INFO_LINKS = [
+    ['sss', 'Sık Sorulan Sorular'],
+    ['metodoloji', 'Veri ve Metodoloji'],
+    ['hakkinda', 'Hakkında ve İletişim'],
+    ['kvkk', 'KVKK Aydınlatma Metni'],
+    ['gizlilik', 'Gizlilik'],
+    ['kosullar', 'Kullanım Koşulları'],
+  ];
 
   const root = document.getElementById('app-root');
 
+  const urlTab = new URLSearchParams(window.location.search).get('tab');
+  const initialTab = TAB_IDS.includes(urlTab) ? urlTab : 'watermap';
+
   const appState = {
-    session: loadSession(),
-    activeTab: new URLSearchParams(window.location.search).get('tab') || 'watermap',
+    session: null, // sunucudan gelir; null ise giriş ekranı açıktır
+    activeTab: initialTab,
     showSummaryDetails: false,
     showOutagesList: false,
     focusedCoords: null,
@@ -33,77 +52,63 @@
     rainfallMonths: [],
     household: null,
     balance: null,
-    tickerTimer: null,
   };
 
-  async function bootstrap() {
-    if (!appState.session?.token) {
-      window.SuyumAuth.renderAuthScreen(root, (nextSession) => {
-        appState.session = nextSession;
-        loadAndRenderApp();
-      });
+  /** Oturum yoksa site yerine giriş / kayıt ekranı gösterilir. */
+  async function openAuth(infoMsg = '') {
+    appState.session = null;
+    stopTelemetry();
+    closeAllModals();
+    try {
+      await loadModule('auth');
+    } catch (e) {
+      renderLoadError(e.message);
       return;
     }
+    track('giris_acildi');
+    document.title = 'Giriş Yap | SuyumGüvende';
+    window.scrollTo(0, 0);
+    window.SuyumAuth.renderAuthScreen(root, () => loadAndRenderApp(), { infoMsg });
+  }
 
-    try {
-      const me = await apiFetch('/auth/me');
-      if (me?.dbRole) {
-        appState.session.dbRole = me.dbRole;
-        if (appState.session.user) appState.session.user.dbRole = me.dbRole;
-      }
-    } catch (e) {
-      if (e.status === 401) {
-        clearSession();
-        appState.session = null;
-        bootstrap();
-        return;
-      }
-    }
-    loadAndRenderApp();
+  function renderLoadError(message) {
+    root.innerHTML = `
+      <main class="min-h-screen flex items-center justify-center p-6">
+        <div class="card p-8 max-w-md text-center space-y-3" role="alert">
+          <h1 class="text-lg font-bold text-ink">Veriler yüklenemedi</h1>
+          <p class="text-sm text-ink-2">${esc(message || 'Sunucuya ulaşılamıyor.')} Acil su arızaları için <a class="font-bold text-accent underline" href="tel:185">ALO 185</a>'i arayabilirsiniz.</p>
+          <button type="button" id="load-retry" class="tap px-5 rounded-lg bg-accent-solid text-white text-sm font-bold cursor-pointer">Tekrar Dene</button>
+        </div>
+      </main>`;
+    document.getElementById('load-retry').addEventListener('click', loadAndRenderApp);
   }
 
   async function loadAndRenderApp() {
-    root.innerHTML = `<div class="min-h-screen flex items-center justify-center text-sm text-ink-3">SuyumGüvende yükleniyor…</div>`;
-    const [balRes, distRes, neighRes, ptsRes, rainRes, hhRes, repRes, tarRes, outRes, qualRes, mineRes] = await Promise.all([
-      apiFetch('/water-balance').catch(() => ({})),
-      apiFetch('/districts').catch(() => ({ districts: [] })),
-      apiFetch('/neighborhoods').catch(() => ({ neighborhoods: [] })),
-      apiFetch('/map-points').catch(() => ({ points: [] })),
-      apiFetch('/rainfall').catch(() => ({ months: [] })),
-      apiFetch('/households/%C3%96RNEK-0001').catch(() => ({ household: null })),
-      apiFetch('/leak-reports').catch(() => ({ reports: [] })),
-      apiFetch('/tariffs/public').catch(() => ({ tariffs: [] })),
-      apiFetch('/outages').catch(() => ({ outages: [] })),
-      apiFetch('/water-quality').catch(() => ({ samples: [] })),
-      apiFetch('/leak-reports/mine').catch(() => ({ reports: [] })),
-    ]);
-
-    appState.balance = balRes.balance || {
-      waterSuppliedLitres: 283902000,
-      waterMeasuredLitres: 201184000,
-      waterLostLitres: 82718000,
-      lossPercentage: 29.14,
-      monitoredPressureStations: 48,
-      smartFlowMeters: 142,
-      activeCriticalAlerts: 4,
-      energyPerM3Kwh: 1.05,
-      electricityRateTLPerKwh: 4.81,
-      carbonEmissionFactorKg: 0.442,
-      preventedMonthlyLossM3: 372231,
-      preventedMonthlyEnergyKwh: 390843,
-      preventedMonthlyBudgetTL: 1879955,
-      preventedMonthlyCarbonKg: 172753,
-    };
-    appState.districtsData = distRes.districts || [];
-    appState.neighborhoods = neighRes.neighborhoods || [];
-    appState.leakReports = repRes.reports || [];
-    appState.tariffs = tarRes.tariffs || [];
-    appState.outages = outRes.outages || [];
-    appState.waterQuality = qualRes.samples || [];
-    appState.myDbReports = mineRes.reports || [];
+    let boot;
+    try {
+      boot = await apiFetch('/bootstrap');
+    } catch (e) {
+      renderLoadError(e.status ? e.message : '');
+      return;
+    }
+    if (!boot.session) {
+      await openAuth();
+      return;
+    }
+    appState.session = boot.session;
+    appState.balance = boot.balance;
+    appState.districtsData = boot.districts || [];
+    appState.neighborhoods = boot.neighborhoods || [];
+    appState.leakReports = boot.reports || [];
+    appState.tariffs = boot.tariffs || [];
+    appState.outages = boot.outages || [];
+    appState.waterQuality = boot.waterQuality || [];
+    appState.myDbReports = boot.myReports || [];
 
     const dbIds = new Set(appState.leakReports.map((r) => r.id));
-    const basePoints = (ptsRes.points || []).filter((p) => !dbIds.has(p.id));
+    const basePoints = (boot.points || [])
+      .filter((p) => !dbIds.has(p.id))
+      .map((p) => ({ ...p, isSample: String(p.id).startsWith('p-') }));
     const leakPoints = appState.leakReports.filter((r) => !r.parentReportId).map((r) => ({
       id: r.id,
       title: r.street ? `${r.neighborhood} — ${r.street}` : `Kaçak İhbarı: ${r.neighborhood}`,
@@ -117,15 +122,23 @@
       assignedTeam: r.assignedTeam || '',
       stageNote: r.stageNote || '',
       stageHistory: r.stageHistory || [],
+      stageChecks: r.stageChecks || [],
+      createdAt: r.createdAt,
       categoryType: r.categoryType || 'icme_suyu_hat',
+      severity: r.severity,
       pipeDiameter: r.pipeDiameter || '',
       afterPhotoUrl: r.afterPhotoUrl || '',
       details: r.description,
       metric: `Aşama ${r.stage || (r.status === 'resolved' ? 4 : r.status === 'reviewing' ? 2 : 1)}/4 · ${r.status === 'resolved' ? 'Çözüldü' : r.status === 'reviewing' ? 'Müdahale / İnceleme' : 'Alındı'}`,
       hasPhoto: r.hasPhoto,
-      reportDate: r.createdAt ? r.createdAt.slice(0, 16).replace('T', ' ') : '',
+      reportDate: formatWhen(r.createdAt),
       isDbReport: true,
+      // Kurulumla gelen tanıtım ihbarları "p-" ile başlar; vatandaş ihbarları "leak-"
+      isSample: String(r.id).startsWith('p-'),
     }));
+    // includes/db.php içindeki kurulum kayıtları; gerçek kesinti değildir
+    const SEED_OUTAGES = ['DN200 Ana İsale Vana Yenileme', 'Depo Temizlik ve Dezenfeksiyon', 'Branşman Hat Patlağı Onarımı'];
+    appState.outages.forEach((o) => { o.isSample = SEED_OUTAGES.includes(o.Baslik); });
     const outagePoints = appState.outages
       .filter((o) => o.Durum !== 'tamamlandi' && o.Lat && o.Lng)
       .map((o) => ({
@@ -137,17 +150,20 @@
         district: o.Ilce,
         status: o.Durum === 'aktif' ? 'warning' : 'active',
         details: o.Neden,
+        isSample: o.isSample,
         metric: `${o.Baslangic} → ${o.TahminiBitis}${Number(o.TankerDestegi) === 1 ? ' · Su Tankeri Destekli' : ''}`,
       }));
     appState.mapPoints = [...leakPoints, ...outagePoints, ...basePoints];
-    appState.rainfallMonths = rainRes.months || [];
-    appState.household = hhRes.household;
+    appState.rainfallMonths = boot.rainfallMonths || [];
+    appState.household = boot.household;
 
     renderShell();
   }
 
   function setTab(tab) {
+    closeAllModals();
     appState.activeTab = tab;
+    track('sekme', tab);
     const url = new URL(window.location.href);
     url.searchParams.set('tab', tab);
     window.history.replaceState({}, '', url);
@@ -159,7 +175,6 @@
   const TELEMETRY_LABELS = {
     'SONDAJ_KUYULARI': 'Sondaj Kuyuları',
     'AKPINAR_TERFI': 'Akpınar Terfi',
-    'ANA_DEPO_DOLULUK': 'Ana Depo Doluluk',
     'YUNUSEMRE_DMA_04': 'Yunusemre Basınç',
     'MNF_GECE_DEBISI': 'Gece Taban Akışı',
   };
@@ -186,21 +201,23 @@
     }
   }
 
-  function startTicker() {
-    if (appState.tickerTimer) { clearInterval(appState.tickerTimer); appState.tickerTimer = null; }
+  function stopTelemetry() {
     if (telemetrySource) { telemetrySource.close(); telemetrySource = null; }
+  }
+
+  function startTicker() {
+    stopTelemetry();
 
     const fallback = [
       { label: 'SONDAJ_KUYULARI', value: '2.140+ KUYU', status: 'good' },
       { label: 'AKPINAR_TERFI', value: '410 L/sn', status: 'good' },
-      { label: 'ANA_DEPO_DOLULUK', value: '%71,4', status: 'good' },
       { label: 'YUNUSEMRE_DMA_04', value: '3,28 bar', status: 'good' },
       { label: 'MNF_GECE_DEBISI', value: '14,2 m³/sa', status: 'warn' },
     ];
     renderTelemetryItems(fallback, false, true);
 
     if (typeof EventSource !== 'undefined') {
-      telemetrySource = new EventSource('api/index.php?route=/stream/telemetry');
+      telemetrySource = new EventSource(apiUrl('/stream/telemetry'));
       telemetrySource.addEventListener('telemetry', (ev) => {
         try {
           const data = JSON.parse(ev.data);
@@ -215,21 +232,56 @@
     }
   }
 
+  function reportCardHtml(r, canCancel) {
+    const S = window.SuyumStages;
+    const stg = S.stageOf(r);
+    return `
+                <div class="card p-5 space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="stg-badge stg-c${stg}">Aşama ${stg}/4</span>
+                        <span class="px-2 py-0.5 rounded-full text-[11px] bg-surface-2 border border-line text-ink-2">${esc(S.CATEGORIES[r.categoryType] || 'İçme suyu')}</span>
+                      </div>
+                      <h3 class="text-sm font-bold text-ink mt-1.5">${esc(r.district)} · ${esc(r.neighborhood)}${r.street ? ` (${esc(r.street)})` : ''}</h3>
+                    </div>
+                    <span class="text-[11px] font-mono text-ink-3">${esc(r.id)}</span>
+                  </div>
+                  <p class="text-xs text-ink-2 leading-relaxed">${esc(r.description)}</p>
+                  ${S.track(r)}
+                  <div class="stg-c${stg} space-y-3">
+                    ${S.hero(r, stg)}
+                    ${r.stageNote ? `<div class="stg-quote"><small>${esc(r.assignedTeam || 'Ekip notu')}</small>${esc(r.stageNote)}</div>` : r.assignedTeam ? `<p class="text-xs text-ink-2">Sorumlu ekip: <strong class="text-ink">${esc(r.assignedTeam)}</strong></p>` : ''}
+                    ${S.guidance(r, stg)}
+                    <details class="text-xs">
+                      <summary class="py-3 cursor-pointer font-semibold text-accent">Bu aşamadaki işleri göster</summary>
+                      ${S.stepList(r, stg) || '<p class="text-ink-3">Bu ihbarda tek tek işaretlenmiş iş kaydı yok.</p>'}
+                    </details>
+                  </div>
+                  ${(r.stageHistory || []).length ? `
+                    <details class="text-xs">
+                      <summary class="py-3 cursor-pointer font-semibold text-accent">İşlem geçmişi (${r.stageHistory.length})</summary>
+                      <div class="pt-2">${S.history(r)}</div>
+                    </details>` : ''}
+                  ${r.afterPhotoUrl ? `
+                    <div class="space-y-1">
+                      <span class="text-[11px] font-semibold text-ok">Onarım Sonrası Saha Fotoğrafı:</span>
+                      <a href="${esc(r.afterPhotoUrl)}" target="_blank" rel="noreferrer"><img src="${esc(r.afterPhotoUrl)}" alt="Onarım sonrası saha fotoğrafı" class="w-full h-32 object-cover rounded-xl border border-ok-line" /></a>
+                    </div>
+                  ` : ''}
+                  <div class="flex items-center justify-between pt-2 border-t border-line text-[11px] text-ink-3">
+                    <span>${esc(formatWhen(r.createdAt))}</span>
+                    <div class="flex items-center gap-2">
+                      <button type="button" data-myrep-map-lat="${r.lat}" data-myrep-map-lng="${r.lng}" class="tap text-accent font-semibold hover:underline cursor-pointer">Haritada Gör</button>
+                      ${canCancel && stg < 4 ? `<button type="button" data-myrep-del="${esc(r.id)}" class="tap text-bad hover:underline cursor-pointer">İptal Et</button>` : ''}
+                    </div>
+                  </div>
+                </div>
+              `;
+  }
+
   function renderMyReportsTab(container) {
     const reports = appState.myDbReports || [];
-    const STAGE_NAMES = {
-      1: '1. İhbar Alındı & Doğrulama',
-      2: '2. Saha Ekibi Sevk & Tespit',
-      3: '3. Hat İzolasyonu & Onarım',
-      4: '4. Basınç Testi & Çözüldü',
-    };
-    const CAT_NAMES = {
-      icme_suyu_hat: 'İçme Suyu Ana Hat',
-      bransman: 'Branşman / Sokak Sızıntısı',
-      kanalizasyon: 'Kanalizasyon / Tıkanıklık',
-      sayac_vana: 'Sayaç / Vana Arızası',
-      su_kalitesi: 'Su Kalitesi / Bulanıklık',
-    };
     container.innerHTML = `
       <div class="space-y-4 animate-fade-in">
         <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
@@ -239,10 +291,10 @@
             </div>
             <div>
               <h2 class="text-lg font-semibold text-ink">İhbarlarım &amp; Süreç Takibi</h2>
-              <p class="text-xs text-ink-3">Hesabınızla oluşturduğunuz kaçak ve arıza bildirimlerinin 4 aşamalı güncel durumunu izleyin.</p>
+              <p class="text-xs text-ink-3">Kaçak ve arıza bildirimlerinizin 4 aşamalı güncel durumunu izleyin.</p>
             </div>
           </div>
-          <button type="button" id="myrep-new-btn" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-bad-solid text-white text-xs font-bold cursor-pointer shadow-sm">
+          <button type="button" id="myrep-new-btn" class="tap inline-flex items-center gap-1.5 px-4 rounded-full bg-bad-solid text-white text-xs font-bold cursor-pointer shadow-sm">
             <i data-lucide="plus-circle" class="w-4 h-4"></i>
             <span>Yeni İhbar Oluştur</span>
           </button>
@@ -250,55 +302,16 @@
 
         ${reports.length === 0 ? `
           <div class="card p-10 text-center space-y-3">
-            <p class="text-sm font-semibold text-ink">Henüz kayıtlı bir ihbarınız yok</p>
-            <p class="text-xs text-ink-3 max-w-md mx-auto">Sokakta gördüğünüz bir su kaçağını veya arızayı "Kaçak Bildir" butonuyla gönderdiğinizde tüm 4 aşamayı buradan canlı takip edebilirsiniz.</p>
+            <p class="text-sm font-semibold text-ink">Hesabınızda henüz bir ihbar yok</p>
+            <p class="text-xs text-ink-3 max-w-md mx-auto">Sokakta gördüğünüz bir su kaçağını veya arızayı "Kaçak Bildir" butonuyla gönderdiğinizde tüm 4 aşamayı buradan takip edebilirsiniz.</p>
           </div>
         ` : `
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            ${reports.map((r) => {
-              const stg = r.stage || 1;
-              return `
-                <div class="card p-5 space-y-3">
-                  <div class="flex items-start justify-between gap-2">
-                    <div>
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold ${stg === 4 ? 'bg-ok-soft text-ok border border-ok-line' : 'bg-accent-soft text-accent border border-accent-line'}">Aşama ${stg}/4</span>
-                        <span class="px-2 py-0.5 rounded-full text-[11px] bg-surface-2 border border-line text-ink-2">${esc(CAT_NAMES[r.categoryType] || 'İçme Suyu')}</span>
-                      </div>
-                      <h3 class="text-sm font-bold text-ink mt-1.5">${esc(r.district)} · ${esc(r.neighborhood)}${r.street ? ` (${esc(r.street)})` : ''}</h3>
-                    </div>
-                    <span class="text-[11px] font-mono text-ink-3">${esc(r.id)}</span>
-                  </div>
-                  <p class="text-xs text-ink-2 leading-relaxed">${esc(r.description)}</p>
-                  <div class="grid grid-cols-4 gap-1">
-                    ${[1, 2, 3, 4].map((s) => `<div class="h-1.5 rounded-full ${s <= stg ? (stg === 4 ? 'bg-ok-solid' : 'bg-accent-solid') : 'bg-muted'}"></div>`).join('')}
-                  </div>
-                  <div class="rounded-xl bg-surface-2 border border-line p-3 text-xs space-y-1">
-                    <div class="font-semibold text-ink">${esc(STAGE_NAMES[stg] || '')}</div>
-                    ${r.assignedTeam ? `<div class="text-ink-2">Sorumlu Ekip: <strong>${esc(r.assignedTeam)}</strong></div>` : ''}
-                    ${r.stageNote ? `<div class="text-ink-2">Saha Notu: ${esc(r.stageNote)}</div>` : ''}
-                  </div>
-                  ${r.afterPhotoUrl ? `
-                    <div class="space-y-1">
-                      <span class="text-[11px] font-semibold text-ok">Onarım Sonrası Saha Fotoğrafı:</span>
-                      <a href="${esc(r.afterPhotoUrl)}" target="_blank" rel="noreferrer"><img src="${esc(r.afterPhotoUrl)}" class="w-full h-32 object-cover rounded-xl border border-ok-line" /></a>
-                    </div>
-                  ` : ''}
-                  <div class="flex items-center justify-between pt-2 border-t border-line text-[11px] text-ink-3">
-                    <span>${esc((r.createdAt || '').slice(0, 16).replace('T', ' '))}</span>
-                    <div class="flex items-center gap-2">
-                      <button type="button" data-myrep-map-lat="${r.lat}" data-myrep-map-lng="${r.lng}" class="text-accent font-semibold hover:underline cursor-pointer">Haritada Gör</button>
-                      ${stg < 4 ? `<button type="button" data-myrep-del="${esc(r.id)}" class="text-bad hover:underline cursor-pointer">İptal Et</button>` : ''}
-                    </div>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">${reports.map((r) => reportCardHtml(r, true)).join('')}</div>
         `}
       </div>
     `;
     refreshIcons(container);
+
     document.getElementById('myrep-new-btn')?.addEventListener('click', () => openReportModal());
     container.querySelectorAll('[data-myrep-map-lat]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -308,9 +321,14 @@
     });
     container.querySelectorAll('[data-myrep-del]').forEach((b) => {
       b.addEventListener('click', async () => {
-        const id = b.getAttribute('data-myrep-del');
-        await apiFetch(`/leak-reports/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
-        await loadAndRenderApp();
+        if (!window.confirm('Bu bildirim kalıcı olarak silinecek. Emin misiniz?')) return;
+        try {
+          await apiFetch(`/leak-reports/${encodeURIComponent(b.getAttribute('data-myrep-del'))}`, { method: 'DELETE' });
+        } catch (e) {
+          window.alert(e.message);
+          return;
+        }
+        loadAndRenderApp();
       });
     });
   }
@@ -319,7 +337,9 @@
     const isMuni = appState.session?.role === 'municipality';
     if (!isMuni && (appState.activeTab === 'admin' || appState.activeTab === 'cost')) {
       appState.activeTab = 'watermap';
+      window.history.replaceState({}, '', `${window.location.pathname}?tab=watermap`);
     }
+    document.title = TITLES[appState.activeTab] || TITLES[''] || document.title;
     const tabs = [
       { id: 'watermap', label: 'Harita', icon: 'map-pin' },
       { id: 'aquaguard', label: 'Evim & Sayaç', icon: 'home' },
@@ -383,8 +403,8 @@
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         <button type="button" id="hero-report" class="civic-tile civic-tile-primary cursor-pointer">
           <span class="civic-tile-icon"><i data-lucide="megaphone" class="w-5 h-5"></i></span>
-          <span class="text-[15px] font-bold leading-tight">Arıza / Kaçak Bildir</span>
-          <span class="text-xs" style="color:#4a5a70">Konum ve fotoğrafla 1 dakikada</span>
+          <span class="text-[15px] font-bold leading-tight">Konumla Kaçak Bildir</span>
+          <span class="text-xs civic-tile-sub">Yaklaşık 1 dakika sürer</span>
         </button>
         <button type="button" id="hero-outages" class="civic-tile cursor-pointer">
           <span class="civic-tile-icon"><i data-lucide="alert-triangle" class="w-5 h-5"></i></span>
@@ -404,20 +424,22 @@
       </div>
     `;
 
+    // Bölüm yeniden çizilene kadar yeri korunur; yoksa sayfa kısalıp kaydırma konumu atlar
+    const keepHeight = document.getElementById('module-container')?.offsetHeight || 0;
     root.innerHTML = `
       <div class="min-h-screen bg-canvas text-ink flex flex-col relative overflow-x-clip">
         <a href="#module-container" class="sr-only focus:not-sr-only focus:absolute focus:z-[200] focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-surface focus:text-ink focus:shadow-float">İçeriğe geç</a>
 
         <!-- Üst bilgi şeridi -->
         <div class="civic-topbar text-xs">
-          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-3">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2 min-w-0">
               <i data-lucide="landmark" class="w-3.5 h-3.5 shrink-0 text-[color:var(--brand-gold)]"></i>
-              <span class="truncate"><span class="font-semibold text-white">Manisa Ortak Su Hizmetleri Platformu</span><span class="hidden md:inline"> · Vatandaş ve belediye ekipleri için tek kanal</span></span>
+              <span class="truncate"><span class="font-semibold text-white">Manisa Ortak Su Hizmetleri Platformu</span><span class="hidden md:inline"> · Pilot proje, MASKİ'nin resmi sitesi değildir</span></span>
             </div>
             <div class="flex items-center gap-4 shrink-0">
-              <span class="hidden sm:inline-flex items-center gap-1.5"><i data-lucide="phone" class="w-3.5 h-3.5"></i>Su Arıza Hattı <strong class="text-white">185</strong></span>
-              <button type="button" id="hdr-theme" class="inline-flex items-center gap-1.5 cursor-pointer" title="Görünüm temasını değiştir">
+              <a href="tel:185" class="tap hidden sm:inline-flex items-center gap-1.5"><i data-lucide="phone" class="w-3.5 h-3.5"></i>ALO <strong class="text-white">185</strong></a>
+              <button type="button" id="hdr-theme" class="tap inline-flex items-center justify-center gap-1.5 cursor-pointer" aria-label="${theme === 'dark' ? 'Açık görünüme geç' : 'Koyu görünüme geç'}">
                 <i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}" class="w-3.5 h-3.5"></i>
                 <span class="hidden sm:inline">${theme === 'dark' ? 'Açık görünüm' : 'Koyu görünüm'}</span>
               </button>
@@ -439,9 +461,9 @@
               </button>
 
               <div class="flex items-center gap-2 sm:gap-3">
-                <button type="button" id="hdr-report" class="flex items-center gap-2 px-3.5 sm:px-4 h-10 rounded-lg text-sm font-bold bg-bad-solid bg-bad-solid-hover text-white shadow-soft transition-colors cursor-pointer">
+                <button type="button" id="hdr-report" class="flex items-center gap-2 px-3.5 sm:px-4 h-11 rounded-lg text-sm font-bold bg-bad-solid bg-bad-solid-hover text-white shadow-soft transition-colors cursor-pointer">
                   <i data-lucide="megaphone" class="w-4 h-4"></i>
-                  <span class="hidden sm:inline">Arıza / Kaçak Bildir</span>
+                  <span class="hidden sm:inline">Konumla Kaçak Bildir</span>
                   <span class="sm:hidden">Bildir</span>
                 </button>
                 <div class="flex items-center gap-2 pl-2 sm:pl-3 border-l border-line">
@@ -454,7 +476,7 @@
                       </span>
                     </span>
                   </span>
-                  <button type="button" id="hdr-logout" class="flex items-center gap-1.5 h-10 px-3 rounded-lg border border-line bg-surface text-ink-2 hover:bg-surface-2 text-sm font-semibold transition-colors cursor-pointer" title="Çıkış Yap">
+                  <button type="button" id="hdr-logout" aria-label="Çıkış Yap" class="tap flex items-center justify-center gap-1.5 px-3 rounded-lg border border-line bg-surface text-ink-2 hover:bg-surface-2 text-sm font-semibold transition-colors cursor-pointer" title="Çıkış Yap">
                     <i data-lucide="log-out" class="w-4 h-4"></i>
                     <span class="hidden lg:inline">Çıkış</span>
                   </button>
@@ -464,7 +486,7 @@
           </div>
 
           <nav aria-label="Ana menü" class="border-t border-line">
-            <div class="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 flex items-stretch overflow-x-auto no-scrollbar">
+            <div id="main-nav" class="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 flex items-stretch overflow-x-auto no-scrollbar">
               ${citizenTabs.map(navBtn).join('')}
               ${muniTabs.length ? `
                 <span class="flex items-center pl-3 pr-1 ml-1 border-l border-line text-[11px] font-bold uppercase tracking-wider text-ink-3 whitespace-nowrap">Belediye</span>
@@ -498,6 +520,7 @@
                   <div>
                     <p class="text-[11px] font-bold uppercase tracking-wider text-ink-3">Manisa Su Dengesi</p>
                     <p class="text-sm font-semibold text-ink">Verilen suyun nereye gittiği</p>
+                    <p class="mt-1.5 inline-flex flex-wrap items-center gap-x-1.5 rounded-full border border-warn-line bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">Pilot Senaryo Verisi · <a class="underline" href="${esc(BASE)}/metodoloji">Kaynaklar</a></p>
                   </div>
                   <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><i data-lucide="activity" class="w-4 h-4"></i></span>
                 </div>
@@ -520,9 +543,9 @@
                   </div>
                 </dl>
                 <button type="button" id="hdr-toggle-details" aria-expanded="${appState.showSummaryDetails}"
-                  class="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-line bg-surface hover:bg-surface-2 text-xs font-semibold text-ink-2 cursor-pointer transition-colors">
+                  class="w-full inline-flex items-center justify-center gap-1.5 h-11 rounded-lg border border-line bg-surface hover:bg-surface-2 text-xs font-semibold text-ink-2 cursor-pointer transition-colors">
                   <i data-lucide="${appState.showSummaryDetails ? 'chevron-up' : 'chevron-down'}" class="w-3.5 h-3.5 text-accent"></i>
-                  <span>${appState.showSummaryDetails ? 'Detayları gizle' : 'Enerji, karbon ve canlı hat durumu'}</span>
+                  <span>${appState.showSummaryDetails ? 'Detayları gizle' : 'Enerji, karbon ve hat simülasyonu'}</span>
                 </button>
               </aside>
             </div>
@@ -570,10 +593,10 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5 text-warn font-bold min-w-0">
                   <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
-                  <span>Duyuru: ${activeOutages.length} aktif / planlı su kesintisi</span>
+                  <span>Duyuru: ${activeOutages.length} aktif / planlı su kesintisi${activeOutages.every((o) => o.isSample) ? ' (örnek veri)' : ''}</span>
                   <span class="hidden md:inline text-ink-2 font-normal truncate">— ${esc(activeOutages[0].Ilce)} / ${esc(activeOutages[0].Mahalle)}: ${esc(activeOutages[0].Baslik)} (${esc(activeOutages[0].TahminiBitis)})</span>
                 </div>
-                <button type="button" id="hdr-toggle-outages" aria-expanded="${appState.showOutagesList}" class="px-3 h-8 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:bg-surface-2 cursor-pointer">
+                <button type="button" id="hdr-toggle-outages" aria-expanded="${appState.showOutagesList}" class="tap px-3 rounded-lg bg-surface border border-line text-xs font-semibold text-ink hover:bg-surface-2 cursor-pointer">
                   ${appState.showOutagesList ? 'Gizle' : 'Tüm kesintileri gör'}
                 </button>
               </div>
@@ -585,7 +608,7 @@
                         <strong class="text-ink">${esc(o.Ilce)} · ${esc(o.Mahalle)}</strong>
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${o.Durum === 'aktif' ? 'bg-bad-soft text-bad' : 'bg-info-soft text-info'}">${o.Durum === 'aktif' ? 'Aktif' : 'Planlı'}</span>
                       </div>
-                      <div class="font-medium text-ink-2">${esc(o.Baslik)}</div>
+                      <div class="font-medium text-ink-2">${esc(o.Baslik)}${o.isSample ? ' · Örnek kayıt' : ''}</div>
                       <div class="text-[11px] text-ink-3">${esc(o.Baslangic)} → ${esc(o.TahminiBitis)}${Number(o.TankerDestegi) === 1 ? ' · Su tankeri destekli' : ''}</div>
                     </div>
                   `).join('')}
@@ -596,7 +619,7 @@
         ` : ''}
 
         <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div id="module-container" tabindex="-1"></div>
+          <div id="module-container" tabindex="-1" style="min-height:${keepHeight}px"></div>
 
           <!-- Vatandaş ↔ Belediye ortak süreç -->
           <section class="mt-14 pt-10 border-t border-line space-y-8" aria-labelledby="process-title">
@@ -665,13 +688,13 @@
         </main>
 
         <footer class="civic-footer mt-6">
-          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-sm">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 text-sm">
             <div class="space-y-3">
               <div class="flex items-center gap-2.5">
                 <span class="civic-brand-mark flex h-9 w-9 items-center justify-center rounded-lg"><i data-lucide="droplets" class="w-4 h-4"></i></span>
                 <span class="font-display text-lg font-extrabold text-white">SuyumGüvende</span>
               </div>
-              <p class="text-xs leading-relaxed max-w-xs">Manisa'da vatandaşlar ile belediye su ekiplerini aynı bildirim ve bilgilendirme kanalında buluşturan ortak su hizmetleri platformu.</p>
+              <p class="text-xs leading-relaxed max-w-xs">Manisa'da vatandaşlar ile belediye su ekiplerini aynı bildirim ve bilgilendirme kanalında buluşturan ortak su hizmetleri platformu. Pilot projedir, MASKİ'nin resmi sitesi değildir.</p>
             </div>
             <div>
               <h4 class="text-xs font-bold uppercase tracking-wider mb-3">Hizmetler</h4>
@@ -680,24 +703,29 @@
               </ul>
             </div>
             <div>
-              <h4 class="text-xs font-bold uppercase tracking-wider mb-3">Acil ve İletişim</h4>
+              <h4 class="text-xs font-bold uppercase tracking-wider mb-3">Bilgi</h4>
+              <ul class="space-y-2 text-xs">
+                ${INFO_LINKS.map(([slug, label]) => `<li><a href="${esc(BASE)}/${slug}">${esc(label)}</a></li>`).join('')}
+              </ul>
+            </div>
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider mb-3">Acil ve Resmi İşlemler</h4>
               <ul class="space-y-2.5 text-xs">
-                <li class="flex items-center gap-2"><i data-lucide="phone" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><span><strong class="text-white">185</strong> · Su arıza hattı (7/24)</span></li>
-                <li class="flex items-center gap-2"><i data-lucide="siren" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><span><strong class="text-white">112</strong> · Can ve mal güvenliğini tehdit eden durumlar</span></li>
-                <li class="flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><span>Kişisel verileriniz yalnızca bildirimin çözümü için kullanılır.</span></li>
+                <li class="flex items-center gap-2"><i data-lucide="phone" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><a href="tel:185"><strong class="text-white">ALO 185</strong> · Su arıza hattı</a></li>
+                <li class="flex items-center gap-2"><i data-lucide="siren" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><a href="tel:112"><strong class="text-white">112</strong> · Can ve mal güvenliğini tehdit eden durumlar</a></li>
+                <li class="flex items-center gap-2"><i data-lucide="external-link" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><a href="https://www.manisasu.gov.tr/" target="_blank" rel="noopener">MASKİ resmi sitesi</a></li>
+                <li class="flex items-center gap-2"><i data-lucide="external-link" class="w-4 h-4 text-[color:var(--brand-gold)]"></i><a href="https://www.turkiye.gov.tr/manisa-su-ve-kanalizasyon-idaresi-genel-mudurlugu" target="_blank" rel="noopener">e-Devlet MASKİ hizmetleri</a></li>
               </ul>
             </div>
           </div>
           <div class="border-t border-white/10">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-[11px] text-white/60 flex flex-wrap justify-between gap-2">
               <span>© ${new Date().getFullYear()} SuyumGüvende · Manisa'nın suyunu birlikte koruyoruz.</span>
-              <span>17 ilçe · ${(appState.neighborhoods || []).length || 98} mahalle</span>
+              <span>17 ilçe · ${(appState.neighborhoods || []).length || 98} pilot mahalle</span>
             </div>
           </div>
         </footer>
       </div>
-
-      <div id="report-modal-root"></div>
     `;
 
     refreshIcons(root);
@@ -718,13 +746,24 @@
       appState.showOutagesList = !appState.showOutagesList;
       renderShell();
     });
-    document.getElementById('hdr-logout')?.addEventListener('click', () => {
-      if (telemetrySource) { telemetrySource.close(); telemetrySource = null; }
-      if (appState.tickerTimer) { clearInterval(appState.tickerTimer); appState.tickerTimer = null; }
-      clearSession();
-      appState.session = null;
-      bootstrap();
+    document.getElementById('hdr-logout')?.addEventListener('click', async () => {
+      stopTelemetry();
+      try {
+        await apiFetch('/auth/logout', { method: 'POST' });
+      } catch (e) {
+        window.alert('Çıkış yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.');
+        return;
+      }
+      appState.activeTab = 'watermap';
+      loadAndRenderApp();
     });
+
+    const nav = document.getElementById('main-nav');
+    const updateNavHint = () => nav.classList.toggle('scroll-hint', nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 8);
+    nav.addEventListener('scroll', updateNavHint, { passive: true });
+    const currentTab = nav.querySelector('[aria-current="page"]');
+    if (currentTab) nav.scrollLeft = currentTab.offsetLeft - nav.clientWidth / 2 + currentTab.offsetWidth / 2;
+    updateNavHint();
     document.getElementById('hdr-report')?.addEventListener('click', () => openReportModal());
     document.getElementById('hero-report')?.addEventListener('click', () => openReportModal());
     document.getElementById('hero-outages')?.addEventListener('click', () => {
@@ -742,6 +781,20 @@
     });
 
     const mc = document.getElementById('module-container');
+    renderModule(mc, isMuni).finally(() => { mc.style.minHeight = ''; });
+  }
+
+  async function renderModule(mc, isMuni) {
+    const tab = appState.activeTab;
+    mc.innerHTML = '<div class="card p-10 text-center text-sm text-ink-3" role="status">Yükleniyor…</div>';
+    try {
+      await loadModule(tab);
+    } catch (e) {
+      if (!mc.isConnected) return;
+      mc.innerHTML = `<div class="card p-10 text-center text-sm text-bad" role="alert">${esc(e.message)}</div>`;
+      return;
+    }
+    if (!mc.isConnected) return; // bu sırada başka sekmeye geçildi
     if (appState.activeTab === 'watermap') {
       window.SuyumWaterMap.renderWaterMap(mc, {
         points: appState.mapPoints,
@@ -779,7 +832,7 @@
       window.SuyumRainSave.renderRainSave(mc, { rainfallMonths: appState.rainfallMonths, tariffs: appState.tariffs });
     } else if (appState.activeTab === 'myreports') {
       renderMyReportsTab(mc);
-    } else if (appState.activeTab === 'cost' && isMuni && window.SuyumCost) {
+    } else if (appState.activeTab === 'cost' && isMuni) {
       window.SuyumCost.renderCostModule(mc, { dbRole: appState.session?.dbRole || appState.session?.user?.dbRole });
     } else if (appState.activeTab === 'admin' && isMuni) {
       window.SuyumAdmin.renderAdminPanel(mc, {
@@ -824,8 +877,8 @@
   }
 
   function openReportModal(initialConfirmed = null, initialCoords = null) {
-    const modalRoot = document.getElementById('report-modal-root');
-    if (!modalRoot) return;
+    const modalRoot = getModalRoot('report-modal-root');
+    if (!initialConfirmed) track('ihbar_acildi');
     const photos = [];
     const districtNames = Array.from(new Set(appState.neighborhoods.map((n) => n.district))).sort((a, b) => a.localeCompare(b, 'tr'));
     let selectedDist = districtNames[0] || 'Yunusemre';
@@ -834,13 +887,13 @@
     let submitting = false;
     let modalErr = '';
     let gpsMsg = '';
+    let gpsOutside = '';      // "Manisa dışı" uyarısının başlığı; doluysa belirgin gösterilir
     let gpsAccuracy = null;   // metre; yalnızca GPS ile alınan konumda dolu
     let gpsWatchId = null;
     let gpsTimer = null;
     let selectedNeigh = null;
     let miniMap = null;
     let miniPin = null;
-    let miniAccCircle = null;
     // İki nokta arası yaklaşık mesafe (km)
     const distKm = (aLat, aLng, bLat, bLng) => {
       const dLat = (bLat - aLat) * 111.32;
@@ -856,8 +909,15 @@
       });
       return best ? { ...best, km: bestDist } : null;
     };
-    // Kayıtlı Manisa mahallelerinden hiçbirine 15 km'den yakın değilse konum Manisa dışında sayılır
+    // İl sınırı verisi alınamazsa: hiçbir mahalleye 15 km'den yakın olmayan konum Manisa dışında sayılır
     const MAX_KM_FROM_NEIGH = 15;
+    /** Noktanın Manisa dışına uzaklığı (km); il içindeyse 0. */
+    const kmOutside = async (lat, lng) => {
+      const km = await loadModule('basemap').then(() => window.SuyumBasemap.kmOutsideManisa(lat, lng)).catch(() => null);
+      if (km !== null) return km;
+      const near = nearestNeighborhood(lat, lng);
+      return near && near.km > MAX_KM_FROM_NEIGH ? near.km : 0;
+    };
     // Bu değerden kötü doğruluk GPS değil, IP/baz istasyonu tahminidir; iğneyi oraya taşımayız
     const MAX_USABLE_ACC = 1500;
     const stopGpsWatch = () => {
@@ -877,43 +937,101 @@
         const d = Math.hypot((n.coordinates[0] - pinCoords[0]), (n.coordinates[1] - pinCoords[1]));
         if (d < bestDist) { bestDist = d; best = n; }
       });
-      if (best) selectedDist = best.district;
+      if (best) { selectedDist = best.district; selectedNeigh = best.name; }
     }
 
     function destroyMiniMap() {
-      if (miniMap) { miniMap.remove(); miniMap = null; miniPin = null; miniAccCircle = null; }
+      if (miniMap) { miniMap.remove(); miniMap = null; miniPin = null; }
     }
 
     function initMiniMap(startLat, startLng) {
       destroyMiniMap();
       const mapEl = document.getElementById('rm-mini-map');
-      if (!mapEl || !window.L) return;
-      miniMap = L.map(mapEl, { center: [startLat, startLng], zoom: gpsAccuracy ? 17 : 14, attributionControl: false });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(miniMap);
-      miniPin = L.marker([startLat, startLng], { draggable: true }).addTo(miniMap);
-      if (gpsAccuracy) {
-        miniAccCircle = L.circle([startLat, startLng], {
-          radius: gpsAccuracy, color: '#2dd4bf', weight: 1, fillOpacity: 0.12,
-        }).addTo(miniMap);
-        miniMap.fitBounds(miniAccCircle.getBounds(), { maxZoom: 18, padding: [10, 10] });
-      }
-      const updateCoordBadge = (lat, lng) => {
-        // Elle düzeltme yapıldı: GPS doğruluk dairesi artık geçerli değil
-        if (miniAccCircle) { miniAccCircle.remove(); miniAccCircle = null; }
-        gpsAccuracy = null;
-        pinCoords = [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
-        const badge = document.getElementById('rm-pin-label');
-        if (badge) badge.textContent = `Seçili konum: ${pinCoords[0].toFixed(5)}, ${pinCoords[1].toFixed(5)}`;
-      };
-      miniPin.on('dragend', () => {
-        const ll = miniPin.getLatLng();
-        updateCoordBadge(ll.lat, ll.lng);
+      if (!mapEl) return;
+      loadModule('basemap').then(() => window.SuyumBasemap.createMap(mapEl, { center: [startLng, startLat], zoom: gpsAccuracy ? 16 : 13, minZoom: 7, maxZoom: 19 })).then((map) => {
+        if (!map) return;
+        if (!mapEl.isConnected) { map.remove(); return; }
+        miniMap = map;
+        // Harita yüklenirken mahalle değişmiş olabilir
+        const [lat, lng] = pinCoords || [startLat, startLng];
+        map.jumpTo({ center: [lng, lat] });
+        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+        miniPin = new maplibregl.Marker({ draggable: true, color: '#b0483d' }).setLngLat([lng, lat]).addTo(map);
+        const setPoint = async (ll) => {
+          const km = await kmOutside(ll.lat, ll.lng);
+          if (miniMap !== map) return;
+          if (km) {
+            // İğne son geçerli yerine döner
+            const [okLat, okLng] = pinCoords || [startLat, startLng];
+            miniPin.setLngLat([okLng, okLat]);
+            showGpsMessage('Seçtiğiniz nokta Manisa il sınırlarının dışında kalıyor, iğne önceki yerine alındı. Yalnızca Manisa içindeki ihbarları alabiliyoruz.', 'Bu nokta Manisa dışında');
+            return;
+          }
+          // Elle düzeltme yapıldı: GPS doğruluk dairesi artık geçerli değil
+          clearAccuracy();
+          showGpsMessage('');
+          pinCoords = [Number(ll.lat.toFixed(6)), Number(ll.lng.toFixed(6))];
+          const badge = document.getElementById('rm-pin-label');
+          if (badge) badge.textContent = `Seçili konum: ${pinCoords[0].toFixed(5)}, ${pinCoords[1].toFixed(5)}`;
+        };
+        miniPin.on('dragend', () => setPoint(miniPin.getLngLat()));
+        map.on('click', (ev) => {
+          miniPin.setLngLat(ev.lngLat);
+          setPoint(ev.lngLat);
+        });
+        if (gpsAccuracy) {
+          const radius = gpsAccuracy;
+          const dLat = radius / 111320;
+          const dLng = dLat / Math.cos(lat * Math.PI / 180);
+          map.styleReady.then(() => {
+            if (!gpsAccuracy || miniMap !== map) return;
+            map.fitBounds([[lng - dLng, lat - dLat], [lng + dLng, lat + dLat]], { maxZoom: 17, padding: 10, duration: 0 });
+            const ring = Array.from({ length: 65 }, (_, i) => {
+              const a = (i / 64) * 2 * Math.PI;
+              return [lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)];
+            });
+            map.addSource('accuracy', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } } });
+            map.addLayer({ id: 'accuracy', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#2a6496', 'fill-opacity': 0.16, 'fill-outline-color': '#2a6496' } });
+          });
+        }
+      }).catch(() => {
+        if (mapEl.isConnected) mapEl.innerHTML = '<p class="p-4 text-xs text-warn">Harita yüklenemedi. Konum, seçtiğiniz mahallenin merkezi olarak gönderilir; adresi aşağıya yazın.</p>';
       });
-      miniMap.on('click', (ev) => {
-        miniPin.setLatLng(ev.latlng);
-        updateCoordBadge(ev.latlng.lat, ev.latlng.lng);
-      });
-      setTimeout(() => miniMap?.invalidateSize(), 120);
+    }
+
+    // Formu yeniden çizmeden uyarıyı günceller; yazılan metinler silinmez
+    function showGpsMessage(msg, outside = '') {
+      gpsMsg = msg;
+      gpsOutside = outside;
+      const btn = document.getElementById('rm-gps');
+      if (btn) { btn.disabled = false; btn.textContent = gpsAccuracy ? `GPS Alındı ✓ (${fmtAcc(gpsAccuracy)})` : 'Konumumu Al'; }
+      const box = document.getElementById('rm-gps-msg');
+      if (!box) return;
+      box.innerHTML = !gpsMsg ? '' : gpsOutside ? `
+        <div class="flex items-start gap-3 rounded-xl border border-bad-line bg-bad-soft p-3 text-bad">
+          <i data-lucide="map-pin-off" class="w-5 h-5 shrink-0 mt-0.5"></i>
+          <div>
+            <strong class="block text-sm">${esc(gpsOutside)}</strong>
+            <span class="block text-xs leading-relaxed mt-0.5">${esc(gpsMsg)}</span>
+          </div>
+        </div>` : `<p class="text-xs text-warn">${esc(gpsMsg)}</p>`;
+      refreshIcons(box);
+      if (gpsOutside) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    function clearAccuracy() {
+      gpsAccuracy = null;
+      if (miniMap?.getLayer('accuracy')) { miniMap.removeLayer('accuracy'); miniMap.removeSource('accuracy'); }
+    }
+
+    const closeReport = () => { stopGpsWatch(); destroyMiniMap(); modalRoot.innerHTML = ''; };
+
+    /** Form yeniden çizilirken yazılanlar korunur. */
+    function redrawKeepingInput() {
+      const KEEP = ['rm-street', 'rm-desc', 'rm-cattype', 'rm-severity'];
+      const typed = KEEP.map((id) => document.getElementById(id)?.value);
+      drawModal();
+      KEEP.forEach((id, i) => { const el = document.getElementById(id); if (el && typed[i] !== undefined) el.value = typed[i]; });
     }
 
     function drawModal() {
@@ -932,8 +1050,9 @@
               </div>
               <h3 class="text-base font-bold text-ink">Bildirim Kaydedildi</h3>
               <p class="text-xs text-ink-2"><strong>${esc(submittedInfo.neighborhood)}</strong> için ihbarınız alındı ve haritaya eklendi. İhbar numarası: <code class="font-mono">${esc(submittedInfo.id)}</code></p>
+              <p class="text-xs text-ink-3">Bu bir pilot bildirimdir. Acil durumda ayrıca <a href="tel:185" class="font-bold text-accent underline">ALO 185</a>'i arayın.</p>
               <div class="flex justify-center gap-2 pt-2">
-                <button type="button" id="rm-goto-mine" class="px-4 py-2 rounded-xl border border-accent-line bg-accent-soft text-xs font-semibold text-accent cursor-pointer">İhbarlarım</button>
+                <button type="button" id="rm-goto-mine" class="px-4 py-2 rounded-xl border border-accent-line bg-accent-soft text-xs font-semibold text-accent cursor-pointer">Durumu İzle</button>
                 <button type="button" id="rm-new-report" class="px-4 py-2 rounded-xl border border-line text-xs font-medium text-ink-2 hover:bg-muted cursor-pointer">Yeni İhbar</button>
                 <button type="button" id="rm-done-close" class="px-4 py-2 rounded-xl bg-accent-solid text-white text-xs font-semibold cursor-pointer">Kapat</button>
               </div>
@@ -941,36 +1060,37 @@
           </div>
         `;
         refreshIcons(modalRoot);
+        attachDialog(modalRoot, closeReport);
         document.getElementById('rm-done-close')?.addEventListener('click', () => { modalRoot.innerHTML = ''; });
         document.getElementById('rm-goto-mine')?.addEventListener('click', () => { modalRoot.innerHTML = ''; setTab('myreports'); });
-        document.getElementById('rm-new-report')?.addEventListener('click', () => { submittedInfo = null; photos.length = 0; modalErr = ''; drawModal(); });
+        document.getElementById('rm-new-report')?.addEventListener('click', () => { submittedInfo = null; submitting = false; photos.length = 0; modalErr = ''; drawModal(); });
         return;
       }
 
       modalRoot.innerHTML = `
         <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
           <div class="w-full max-w-xl rounded-2xl border border-line bg-surface overflow-hidden shadow-2xl animate-fade-in my-6">
-            <div class="relative h-24 bg-cover bg-center flex items-end p-5" style="background-image: linear-gradient(to top, rgba(10,76,82,0.92), rgba(10,76,82,0.35)), url('public/images/leak-report-bg.jpg');">
+            <div class="relative h-24 bg-cover bg-center flex items-end p-5" style="background-image: linear-gradient(to top, rgba(10,76,82,0.92), rgba(10,76,82,0.35)), url('${asset('public/images/leak-report-bg.webp')}');">
               <div class="flex items-center justify-between w-full text-white">
                 <div>
                   <span class="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/95">ALO 185 · Mahalle Bildirimi</span>
                   <h3 class="font-display text-lg font-semibold mt-0.5">Su Kaçağı veya Arıza Bildir</h3>
                 </div>
-                <button type="button" id="rm-close" class="p-2 rounded-full bg-black/25 hover:bg-black/45 text-white cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+                <button type="button" id="rm-close" aria-label="Kapat" class="tap tap-icon rounded-full bg-black/25 hover:bg-black/45 text-white cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
               </div>
             </div>
             <div class="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
-            ${modalErr ? `<div class="rounded-xl border border-bad-line bg-bad-soft px-3.5 py-2 text-xs text-bad">${esc(modalErr)}</div>` : ''}
+            ${modalErr ? `<div role="alert" class="rounded-xl border border-bad-line bg-bad-soft px-3.5 py-2 text-xs text-bad">${esc(modalErr)}</div>` : ''}
             <form id="rm-form" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">1. İlçe</label>
+                  <label for="rm-dist" class="block text-xs font-medium text-ink-2 mb-1">1. İlçe</label>
                   <select id="rm-dist" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
                     ${districtNames.map((d) => `<option value="${esc(d)}" ${d === selectedDist ? 'selected' : ''}>${esc(d)}</option>`).join('')}
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">2. Mahalle</label>
+                  <label for="rm-neigh" class="block text-xs font-medium text-ink-2 mb-1">2. Mahalle</label>
                   <select id="rm-neigh" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
                     ${distNeighs.map((n) => `<option value="${esc(n.name)}" data-dist="${esc(n.district)}" data-lat="${n.coordinates[0]}" data-lng="${n.coordinates[1]}" ${n.name === selectedNeigh ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}
                   </select>
@@ -979,7 +1099,7 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Arıza Türü</label>
+                  <label for="rm-cattype" class="block text-xs font-medium text-ink-2 mb-1">Arıza Türü</label>
                   <select id="rm-cattype" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
                     <option value="icme_suyu_hat">İçme Suyu Ana Hat Patlağı</option>
                     <option value="bransman">Branşman / Sokak Sızıntısı</option>
@@ -989,9 +1109,9 @@
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-ink-2 mb-1">Önem Derecesi</label>
+                  <label for="rm-severity" class="block text-xs font-medium text-ink-2 mb-1">Önem Derecesi</label>
                   <select id="rm-severity" class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink">
-                    <option value="high">Yüksek (Acil — 45 dk SLA)</option>
+                    <option value="high">Yüksek (acil)</option>
                     <option value="medium" selected>Orta</option>
                     <option value="low">Düşük</option>
                   </select>
@@ -999,12 +1119,12 @@
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <input id="rm-street" type="text" placeholder="Sokak / Kapı No / Tarif" class="flex-1 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+                <input id="rm-street" type="text" aria-label="Sokak, kapı numarası veya tarif" placeholder="Sokak / Kapı No / Tarif" class="flex-1 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                 <button type="button" id="rm-gps" class="px-3 py-2 rounded-xl border border-accent-line bg-accent-soft text-accent text-xs font-semibold shrink-0 cursor-pointer">
                   ${gpsAccuracy ? `GPS Alındı ✓ (${fmtAcc(gpsAccuracy)})` : 'Konumumu Al'}
                 </button>
               </div>
-              ${gpsMsg ? `<p class="text-[11px] text-warn">${esc(gpsMsg)}</p>` : ''}
+              <div id="rm-gps-msg" role="alert"></div>
 
               <!-- Haritadan Tam Nokta Seçici -->
               <div class="space-y-1">
@@ -1012,10 +1132,11 @@
                   <span>Haritaya tıklayarak veya iğneyi sürükleyerek tam noktayı seçin:</span>
                   <span id="rm-pin-label" class="font-mono text-accent">${initLat.toFixed(5)}, ${initLng.toFixed(5)}</span>
                 </div>
-                <div id="rm-mini-map" class="w-full h-36 rounded-xl border border-line overflow-hidden"></div>
+                <div id="rm-mini-map" class="w-full h-56 rounded-xl border border-line overflow-hidden"></div>
               </div>
 
               <div>
+                <label for="rm-desc" class="block text-xs font-medium text-ink-2 mb-1">Açıklama</label>
                 <div class="flex flex-wrap gap-1.5 mb-1.5">
                   ${QUICK_TAGS.map((t) => `<button type="button" data-qtag="${esc(t)}" class="px-2 py-0.5 rounded-md border border-line bg-surface-2 text-[11px] text-ink-2 hover:bg-muted cursor-pointer">+ ${esc(t)}</button>`).join('')}
                 </div>
@@ -1023,20 +1144,21 @@
               </div>
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="text-xs font-medium text-ink-2">Fotoğraf Ekle (En fazla 3)</label>
+                  <span class="text-xs font-medium text-ink-2">Fotoğraf Ekle (En fazla 3)</span>
                   <span id="rm-photo-count" class="text-[11px] font-semibold text-ink-3">${photos.length}/3 fotoğraf</span>
                 </div>
                 <label id="rm-dropzone" for="rm-photos"
                   class="flex items-center justify-center gap-3 rounded-xl border-2 border-dashed border-line bg-surface-2 px-4 py-3 cursor-pointer transition-all hover:border-accent-line hover:bg-accent-soft">
-                  <input id="rm-photos" type="file" accept="image/*" multiple class="hidden" />
+                  <input id="rm-photos" type="file" accept="image/*" multiple class="sr-only" />
                   <i data-lucide="image-plus" class="w-5 h-5 text-accent"></i>
                   <span class="text-xs font-medium text-ink-2">Fotoğraf seçmek için tıklayın veya sürükleyin (JPG/PNG/WebP)</span>
                 </label>
                 <div id="rm-photo-previews" class="${photos.length ? 'grid grid-cols-3 gap-2.5 mt-2' : 'hidden'}"></div>
               </div>
+              <p class="text-xs text-ink-3 leading-relaxed">Bildiriminizin ayrıntısını siteye giriş yapan kullanıcılar ve belediye ekibi görebilir; fotoğrafı yalnızca siz ve belediye ekibi görürsünüz. Fotoğrafta yüz veya plaka olmamasına dikkat edin. <a href="${esc(BASE)}/kvkk" target="_blank" class="text-accent underline">KVKK Aydınlatma Metni</a></p>
               <div class="flex justify-end gap-2 pt-2">
-                <button type="button" id="rm-cancel" class="px-4 py-2 rounded-full border border-line bg-surface-2 text-xs font-semibold text-ink-2 hover:text-ink cursor-pointer">Vazgeç</button>
-                <button type="submit" id="rm-submit-btn" ${submitting ? 'disabled' : ''} class="flex items-center gap-1.5 px-5 py-2 rounded-full bg-bad-solid hover:bg-bad-solid-hover text-white text-xs font-bold cursor-pointer shadow-sm disabled:opacity-50">
+                <button type="button" id="rm-cancel" class="tap px-4 rounded-full border border-line bg-surface-2 text-xs font-semibold text-ink-2 hover:text-ink cursor-pointer">Vazgeç</button>
+                <button type="submit" id="rm-submit-btn" ${submitting ? 'disabled' : ''} class="tap flex items-center gap-1.5 px-5 rounded-full bg-bad-solid hover:bg-bad-solid-hover text-white text-xs font-bold cursor-pointer shadow-sm disabled:opacity-50">
                   <i data-lucide="send" class="w-3.5 h-3.5"></i>
                   <span>${submitting ? 'Gönderiliyor…' : 'İhbarı Gönder'}</span>
                 </button>
@@ -1047,21 +1169,24 @@
         </div>
       `;
       refreshIcons(modalRoot);
+      attachDialog(modalRoot, closeReport);
       bindModalEvents();
+      showGpsMessage(gpsMsg, gpsOutside);
       initMiniMap(initLat, initLng);
     }
 
     function bindModalEvents() {
-      const close = () => { stopGpsWatch(); destroyMiniMap(); modalRoot.innerHTML = ''; };
-      document.getElementById('rm-close')?.addEventListener('click', close);
-      document.getElementById('rm-cancel')?.addEventListener('click', close);
+      document.getElementById('rm-close')?.addEventListener('click', closeReport);
+      document.getElementById('rm-cancel')?.addEventListener('click', closeReport);
 
       document.getElementById('rm-dist')?.addEventListener('change', (e) => {
         selectedDist = e.target.value;
         selectedNeigh = null;
         pinCoords = null;
         gpsAccuracy = null;
-        drawModal();
+        gpsMsg = '';
+        gpsOutside = '';
+        redrawKeepingInput();
       });
       document.getElementById('rm-neigh')?.addEventListener('change', (e) => {
         const opt = e.target.options[e.target.selectedIndex];
@@ -1069,11 +1194,10 @@
         const lng = Number(opt?.getAttribute('data-lng') || 27.4289);
         selectedNeigh = e.target.value;
         pinCoords = [lat, lng];
-        gpsAccuracy = null;
-        if (miniAccCircle) { miniAccCircle.remove(); miniAccCircle = null; }
+        clearAccuracy();
         if (miniMap && miniPin) {
-          miniPin.setLatLng([lat, lng]);
-          miniMap.setView([lat, lng], 14);
+          miniPin.setLngLat([lng, lat]);
+          miniMap.easeTo({ center: [lng, lat], zoom: 13 });
           const badge = document.getElementById('rm-pin-label');
           if (badge) badge.textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
         }
@@ -1089,16 +1213,15 @@
 
       document.getElementById('rm-gps')?.addEventListener('click', () => {
         if (!navigator.geolocation) {
-          gpsMsg = 'Tarayıcınız GPS konum servisini desteklemiyor; haritadan elle seçebilirsiniz.';
-          drawModal();
+          showGpsMessage('Tarayıcınız GPS konum servisini desteklemiyor; haritadan elle seçebilirsiniz.');
           return;
         }
         if (gpsWatchId !== null) return; // zaten ölçüm sürüyor
         if (!window.isSecureContext) {
-          gpsMsg = 'Konum yalnızca HTTPS veya localhost üzerinden alınabilir; lütfen haritadan işaretleyin.';
-          drawModal();
+          showGpsMessage('Konum yalnızca HTTPS veya localhost üzerinden alınabilir; lütfen haritadan işaretleyin.');
           return;
         }
+        showGpsMessage('');
         const btn = document.getElementById('rm-gps');
         if (btn) { btn.textContent = 'Konum aranıyor…'; btn.disabled = true; }
 
@@ -1109,35 +1232,35 @@
         const MAX_WAIT = 15000;    // ms
         let best = null;
 
-        const finish = (err) => {
+        const finish = async (err) => {
           stopGpsWatch();
           if (!best) {
-            gpsMsg = err && err.code === 1
+            showGpsMessage(err && err.code === 1
               ? 'Konum izni reddedildi. Tarayıcı adres çubuğundaki kilit simgesinden izin verebilir veya haritadan nokta seçebilirsiniz.'
-              : 'GPS konumu alınamadı. Lütfen haritadan elle işaretleyin.';
-            gpsAccuracy = null;
-            drawModal();
+              : 'GPS konumu alınamadı. Lütfen haritadan elle işaretleyin.');
             return;
           }
           const { latitude: lat, longitude: lng, accuracy } = best.coords;
           const near = nearestNeighborhood(lat, lng);
-          const outside = !near || near.km > MAX_KM_FROM_NEIGH;
-          if (outside || accuracy > MAX_USABLE_ACC) {
-            gpsAccuracy = null;
-            gpsMsg = (outside
-              ? `Cihazınızın bildirdiği konum Manisa dışında görünüyor (${lat.toFixed(4)}, ${lng.toFixed(4)}, ${fmtAcc(accuracy)}). `
-              : `Konum çok düşük hassasiyetle alındı (${fmtAcc(accuracy)}). `)
-              + 'Bilgisayarlarda konum genellikle GPS ile değil internet (IP/Wi-Fi) üzerinden tahmin edilir. Lütfen ilçe/mahalleyi seçip haritadan doğru noktayı işaretleyin veya telefondan GPS açık şekilde deneyin.';
-            drawModal();
+          const km = await kmOutside(lat, lng);
+          if (!document.getElementById('rm-gps')) return; // form bu sırada kapatıldı
+          if (km) {
+            const away = km >= 1 ? `yaklaşık ${Math.round(km)} km` : 'az farkla';
+            showGpsMessage(`Konumunuz il sınırının ${away} dışında görünüyor. Yalnızca Manisa içindeki ihbarları alabiliyoruz. Manisa'daki bir yeri bildirecekseniz ilçe ve mahalleyi seçip aşağıdaki haritadan işaretleyin.${accuracy > MAX_USABLE_ACC ? ` Cihazınız konumu kabaca tahmin etti (${fmtAcc(accuracy)}); Manisa'daysanız telefondan GPS açıkken deneyin.` : ''}`, 'Konumunuz Manisa dışında');
+            return;
+          }
+          if (accuracy > MAX_USABLE_ACC) {
+            showGpsMessage(`Konum çok düşük hassasiyetle alındı (${fmtAcc(accuracy)}). Bilgisayarlarda konum genellikle internet üzerinden tahmin edilir. Lütfen ilçe/mahalleyi seçip haritadan doğru noktayı işaretleyin veya telefondan GPS açık şekilde deneyin.`);
             return;
           }
           pinCoords = [Number(lat.toFixed(6)), Number(lng.toFixed(6))];
           gpsAccuracy = accuracy;
           if (near) { selectedDist = near.district; selectedNeigh = near.name; }
+          gpsOutside = '';
           gpsMsg = accuracy > 150
             ? `Konum düşük hassasiyetle alındı (${fmtAcc(accuracy)}). İğneyi sürükleyerek tam noktayı düzeltin; telefonda konum servisini (GPS) açmak doğruluğu artırır.`
             : '';
-          drawModal();
+          redrawKeepingInput();
           const badge = document.getElementById('rm-pin-label');
           if (badge) badge.textContent = `GPS: ${pinCoords[0].toFixed(5)}, ${pinCoords[1].toFixed(5)} (${fmtAcc(accuracy)})`;
         };
@@ -1147,7 +1270,10 @@
             if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
             const b = document.getElementById('rm-gps');
             if (b) b.textContent = `Aranıyor… ${fmtAcc(best.coords.accuracy)}`;
-            if (best.coords.accuracy <= TARGET_ACC) finish();
+            if (best.coords.accuracy <= TARGET_ACC) { finish(); return; }
+            // Hata payı düşüldüğünde bile il dışındaysa beklemeden uyar
+            const { latitude, longitude, accuracy } = pos.coords;
+            kmOutside(latitude, longitude).then((km) => { if (km > accuracy / 1000 && gpsWatchId !== null) finish(); });
           },
           (err) => {
             // İzin reddi kesin hatadır; zaman aşımı vb. durumlarda eldeki en iyi sonucu kullan
@@ -1171,9 +1297,9 @@
         box.className = 'grid grid-cols-3 gap-2.5 mt-2';
         box.innerHTML = photos.map((p, idx) => `
           <div class="relative group rounded-xl border border-line overflow-hidden bg-surface-2">
-            <img src="${p.dataUrl}" class="w-full h-20 object-cover" />
+            <img src="${p.dataUrl}" alt="Eklenen fotoğraf ${idx + 1}" class="w-full h-20 object-cover" />
             <button type="button" data-rm-photo="${idx}" aria-label="Fotoğrafı kaldır"
-              class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 hover:bg-bad-solid text-white flex items-center justify-center text-xs cursor-pointer transition-colors">×</button>
+              class="absolute top-0.5 right-0.5 w-11 h-11 rounded-full bg-black/75 hover:bg-bad-solid text-white flex items-center justify-center text-xs cursor-pointer transition-colors">×</button>
           </div>
         `).join('');
         box.querySelectorAll('[data-rm-photo]').forEach((b) => {
@@ -1226,19 +1352,21 @@
           severity: document.getElementById('rm-severity').value,
           description: document.getElementById('rm-desc').value.trim(),
           photos,
+          usedGps: gpsAccuracy !== null,
         };
         try {
           const res = await apiFetch('/leak-reports', { method: 'POST', body: JSON.stringify(payload) });
-          const nextMy = [{ id: res.report.id, deleteToken: res.deleteToken, neighborhood: payload.neighborhood, description: payload.description }, ...loadMyReports()];
-          saveMyReports(nextMy);
           const confirmObj = { id: res.report.id, neighborhood: payload.neighborhood };
+          stopGpsWatch();
           destroyMiniMap();
           await loadAndRenderApp();
           openReportModal(confirmObj);
         } catch (err) {
+          if (!appState.session) return; // oturum bitti, giriş ekranı açıldı
           submitting = false;
           modalErr = 'İhbar gönderilemedi: ' + (err.message || 'Bilinmeyen hata');
-          drawModal();
+          redrawKeepingInput();
+          modalRoot.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
         }
       });
     }
@@ -1246,5 +1374,10 @@
     drawModal();
   }
 
-  bootstrap();
+  // Oturum kullanım sırasında biterse giriş ekranına dönülür
+  window.addEventListener('suyum:oturum-bitti', () => {
+    if (appState.session) openAuth('Oturumunuz sona erdi. Devam etmek için yeniden giriş yapın.');
+  });
+
+  loadAndRenderApp();
 })();

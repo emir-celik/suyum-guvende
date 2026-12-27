@@ -1,5 +1,5 @@
 (() => {
-  const { apiFetch, esc, getTheme, refreshIcons, saveSession, toggleTheme } = window.SuyumApi;
+  const { apiFetch, esc, asset, getTheme, refreshIcons, toggleTheme } = window.SuyumApi;
 
   const STRENGTH_BAR_COLORS = [
     'bg-rose-500',
@@ -28,32 +28,27 @@
   function evaluatePassword(pw) {
     const password = String(pw || '');
     const rules = [
-      { id: 'length', label: 'En az 8 karakter uzunluğunda', passed: password.length >= 8 && password.length <= 128 },
-      { id: 'upper', label: 'En az 1 büyük harf (A-Z, ÇĞİÖŞÜ)', passed: /[A-ZÇĞİÖŞÜ]/.test(password) },
-      { id: 'lower', label: 'En az 1 küçük harf (a-z, çğıöşü)', passed: /[a-zçğıöşü]/.test(password) },
-      { id: 'digit', label: 'En az 1 rakam (0-9)', passed: /[0-9]/.test(password) },
-      { id: 'special', label: 'En az 1 özel karakter (!@#$%^&* vb.)', passed: /[^A-Za-z0-9ÇĞİÖŞÜçğıöşü\s]/.test(password) },
+      { id: 'length', label: 'En az 8 karakter', passed: password.length >= 8 && password.length <= 128 },
+      { id: 'letter', label: 'En az 1 harf', passed: /\p{L}/u.test(password) },
+      { id: 'digit', label: 'En az 1 rakam', passed: /[0-9]/.test(password) },
     ];
     const count = rules.filter((r) => r.passed).length;
     const valid = count === rules.length;
-    let score = 0;
-    let strengthLabel = 'Çok Zayıf';
-    if (count <= 1) { score = 0; strengthLabel = 'Çok Zayıf'; }
-    else if (count === 2) { score = 1; strengthLabel = 'Zayıf'; }
-    else if (count <= 4) { score = 2; strengthLabel = 'Orta'; }
-    else if (valid && password.length >= 12) { score = 4; strengthLabel = 'Çok Güçlü'; }
-    else { score = 3; strengthLabel = 'Güçlü'; }
+    const mixed = /\p{Lu}/u.test(password) && /\p{Ll}/u.test(password);
+    const special = /[^\p{L}0-9\s]/u.test(password);
+    const score = !valid ? Math.min(1, Math.max(0, count - 1)) : Math.min(4, 2 + (password.length >= 12 ? 1 : 0) + (mixed || special ? 1 : 0));
+    const strengthLabel = ['Çok Zayıf', 'Zayıf', 'Yeterli', 'Güçlü', 'Çok Güçlü'][score];
     return { valid, score, strengthLabel, rules };
   }
 
-  function renderAuthScreen(root, onAuthenticated) {
+  function renderAuthScreen(root, onAuthenticated, options = {}) {
     let cooldownTimer = null;
 
     const state = {
       mode: 'login', // login | register | verify | forgot | reset
       loginRole: 'citizen', // citizen | municipality
       loginEmail: '',
-      muniUsername: 'admin',
+      muniUsername: '',
       loginPassword: '',
       showLoginPw: false,
 
@@ -62,10 +57,10 @@
       regPassword: '',
       regPasswordConfirm: '',
       showRegPw: false,
+      privacyRead: false,
 
       pendingEmail: '',
       deliveryMode: 'dev_console',
-      senderEmail: '',
       devCodeHint: '',
       otpDigits: ['', '', '', '', '', ''],
       cooldown: 0,
@@ -78,7 +73,7 @@
 
       loading: false,
       errorMsg: '',
-      infoMsg: '',
+      infoMsg: options.infoMsg || '',
     };
 
     function startCooldown(seconds = 60) {
@@ -114,14 +109,14 @@
     function draw() {
       const theme = getTheme();
       root.innerHTML = `
-        <div class="min-h-screen bg-canvas text-ink flex items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden">
+        <div class="min-h-screen bg-canvas text-ink flex items-center justify-center p-4 pt-20 sm:p-6 sm:pt-20 lg:p-10 lg:pt-20 relative overflow-hidden">
           <!-- Tam Ekran Doğal Manisa Arka Plan Fotoğrafı -->
-          <div aria-hidden="true" class="pointer-events-none fixed inset-0 bg-cover bg-center bg-no-repeat scale-[1.02]" style="background-image: url('public/images/manisa-bg.jpg');"></div>
+          <div aria-hidden="true" class="pointer-events-none fixed inset-0 bg-cover bg-center bg-no-repeat scale-[1.02]" style="background-image: url('${asset('public/images/manisa-bg.webp')}');"></div>
           <div aria-hidden="true" class="pointer-events-none fixed inset-0 auth-bg-scrim"></div>
 
           <!-- Sağ Üst Tema Değiştirici -->
           <button type="button" id="auth-theme-toggle"
-            class="fixed top-4 right-4 z-20 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-surface border border-line text-xs font-semibold text-ink shadow-float hover:bg-surface-2 cursor-pointer transition-all"
+            class="tap fixed top-4 right-4 z-20 inline-flex items-center gap-2 px-3.5 rounded-full bg-surface border border-line text-xs font-semibold text-ink shadow-float hover:bg-surface-2 cursor-pointer transition-all"
             title="Açık / koyu görünüm değiştir">
             <i data-lucide="${theme === 'dark' ? 'sun' : 'moon'}" class="w-3.5 h-3.5 text-accent"></i>
             <span>${theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}</span>
@@ -130,7 +125,7 @@
           <div class="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-white/10 auth-card-glass shadow-float overflow-hidden animate-fade-in">
             <!-- Sol Karşılama & Manisa Hikaye Paneli -->
             <aside class="auth-brand-panel lg:col-span-5 relative p-6 sm:p-10 flex flex-col justify-between text-white overflow-hidden">
-              <div aria-hidden="true" class="absolute inset-0 bg-cover bg-center opacity-[0.12]" style="background-image: url('public/images/manisa-bg.jpg');"></div>
+              <div aria-hidden="true" class="absolute inset-0 bg-cover bg-center opacity-[0.12]" style="background-image: url('${asset('public/images/manisa-bg.webp')}');"></div>
 
               <div class="relative z-10 space-y-5 lg:space-y-7">
                 <div class="flex items-center gap-3">
@@ -144,7 +139,7 @@
                 </div>
 
                 <div class="space-y-3">
-                  <p class="civic-hero-eyebrow text-[11px] font-bold uppercase">17 İlçe · 98 Mahalle</p>
+                  <p class="civic-hero-eyebrow text-[11px] font-bold uppercase">17 İlçe · 98 Pilot Mahalle</p>
                   <h2 class="font-display text-2xl sm:text-[28px] font-extrabold leading-tight text-white">
                     Vatandaş bildirir, belediye çözer, şehir kazanır.
                   </h2>
@@ -153,6 +148,12 @@
                     vatandaşlar ile belediye su ekipleri için tek bir kanalda topluyoruz.
                   </p>
                 </div>
+
+                <ul class="lg:hidden grid gap-1.5 text-xs text-white/90">
+                  <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>İhbarlarınızı tek listede izleyin</li>
+                  <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Evdeki gizli sızıntıyı faturadan önce görün</li>
+                  <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Ücretsiz, kart bilgisi istenmez</li>
+                </ul>
 
                 <div class="hidden lg:grid grid-cols-1 gap-3 text-sm">
                   <div class="rounded-xl border border-white/15 bg-white/[0.06] p-4">
@@ -219,6 +220,13 @@
               ` : ''}
 
               ${renderRightContent()}
+
+              <p class="mt-5 pt-4 border-t border-line text-center text-xs text-ink-3">
+                Acil su arızası için <a href="tel:185" class="font-bold text-accent underline">ALO 185</a>'i arayın.
+                <span class="block mt-1">
+                  ${[['sss', 'Sık Sorulan Sorular'], ['gizlilik', 'Gizlilik'], ['kosullar', 'Kullanım Koşulları']].map(([slug, label]) => `<a href="${esc((window.SUYUM?.base || '') + '/' + slug)}" target="_blank" class="tap inline-flex items-center px-2 hover:underline">${label}</a>`).join('')}
+                </span>
+              </p>
             </section>
           </div>
         </div>
@@ -264,7 +272,7 @@
                 </label>
                 <div class="relative">
                   <i data-lucide="user-check" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                  <input id="login-muni-user" type="text" value="${esc(state.muniUsername)}" placeholder="belediye veya admin"
+                  <input id="login-muni-user" type="text" value="${esc(state.muniUsername)}" placeholder="Görevli kullanıcı adınız" autocomplete="username"
                     class="${inputCls}" />
                 </div>
               </div>
@@ -285,7 +293,7 @@
                   value="${esc(state.loginPassword)}" placeholder="Şifrenizi girin"
                   class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
                 <button type="button" id="btn-toggle-login-pw" aria-label="${state.showLoginPw ? 'Şifreyi gizle' : 'Şifreyi göster'}"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
+                  class="tap tap-icon absolute right-0 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
                   <i data-lucide="${state.showLoginPw ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
                 </button>
               </div>
@@ -311,7 +319,7 @@
         const nameValid = isValidFullName(state.fullName);
         const emailValid = isValidEmail(state.regEmail);
         const passwordsMatch = state.regPassword.length > 0 && state.regPassword === state.regPasswordConfirm;
-        const canSubmit = !state.loading && nameValid && emailValid && pwEval.valid && passwordsMatch;
+        const canSubmit = !state.loading && nameValid && emailValid && pwEval.valid && passwordsMatch && state.privacyRead;
 
         return `
           <form id="auth-register-form" class="space-y-4" novalidate>
@@ -343,7 +351,7 @@
                   value="${esc(state.regPassword)}" placeholder="En az 8 karakterli şifre belirleyin"
                   class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
                 <button type="button" id="btn-toggle-reg-pw" aria-label="${state.showRegPw ? 'Şifreyi gizle' : 'Şifreyi göster'}"
-                  class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
+                  class="tap tap-icon absolute right-0 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
                   <i data-lucide="${state.showRegPw ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
                 </button>
               </div>
@@ -362,9 +370,14 @@
               <p id="reg-pw2-hint" class="mt-1 text-xs text-bad ${state.regPasswordConfirm.length > 0 && !passwordsMatch ? '' : 'hidden'}">Girdiğiniz şifreler eşleşmiyor.</p>
             </div>
 
+            <label class="flex items-center gap-2.5 text-xs text-ink-2 cursor-pointer min-h-[44px]">
+              <input id="reg-privacy" type="checkbox" ${state.privacyRead ? 'checked' : ''} required class="check" />
+              <span><a href="${esc((window.SUYUM?.base || '') + '/kvkk')}" target="_blank" class="font-semibold text-accent underline">KVKK Aydınlatma Metni</a>'ni okudum.</span>
+            </label>
+
             <button id="reg-submit-btn" type="submit" ${canSubmit ? '' : 'disabled'}
               class="w-full py-3 rounded-xl bg-accent-solid bg-accent-solid-hover disabled:opacity-50 disabled:cursor-not-allowed text-sm font-semibold text-white transition-all shadow-soft cursor-pointer">
-              ${state.loading ? 'Doğrulama kodu gönderiliyor...' : 'Hesap Oluştur ve Kodu Gönder'}
+              ${state.loading ? 'Doğrulama kodu gönderiliyor...' : 'Ücretsiz Kayıt Ol (1 Dk)'}
             </button>
           </form>
         `;
@@ -388,9 +401,6 @@
               <p class="text-sm text-ink-2">
                 <strong class="text-ink">${esc(state.pendingEmail)}</strong> adresine gönderdiğimiz doğrulama kodunu aşağıya yazın.
               </p>
-              ${state.deliveryMode === 'smtp' && state.senderEmail ? `
-                <p class="text-xs text-accent">Gönderen adres: ${esc(state.senderEmail)}</p>
-              ` : ''}
               ${state.deliveryMode === 'dev_console' ? `
                 <div class="rounded-2xl border border-warn-line bg-warn-soft p-3 text-xs text-warn space-y-1">
                   <div>Yerel deneme modunda doğrulama kodu doğrudan burada gösterilir.</div>
@@ -483,7 +493,7 @@
                 placeholder="En az 8 karakterli yeni şifre"
                 class="w-full pl-10 pr-11 py-2.5 rounded-xl bg-surface-2 border border-line text-sm text-ink placeholder:text-ink-3 focus:bg-surface focus:border-accent-line" required />
               <button type="button" id="btn-toggle-reset-pw" aria-label="${state.showResetPw ? 'Şifreyi gizle' : 'Şifreyi göster'}"
-                class="absolute right-3 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
+                class="tap tap-icon absolute right-0 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink cursor-pointer">
                 <i data-lucide="${state.showResetPw ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
               </button>
             </div>
@@ -542,8 +552,8 @@
           <ul class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
             ${pwEval.rules.map((rule) => `
               <li class="flex items-center gap-1.5 ${rule.passed ? 'text-ok' : 'text-ink-3'}">
-                <span class="font-bold ${rule.passed ? 'text-ok' : 'text-ink-3 opacity-50'}">✓</span>
-                <span>${esc(rule.label)}</span>
+                <span class="font-bold ${rule.passed ? 'text-ok' : 'text-ink-3'}" aria-hidden="true">${rule.passed ? '✓' : '○'}</span>
+                <span>${esc(rule.label)}<span class="sr-only">${rule.passed ? ' (tamam)' : ' (eksik)'}</span></span>
               </li>
             `).join('')}
           </ul>
@@ -552,7 +562,7 @@
 
       const submitBtn = document.getElementById('reg-submit-btn');
       if (submitBtn) {
-        submitBtn.disabled = !(!state.loading && nameValid && emailValid && pwEval.valid && passwordsMatch);
+        submitBtn.disabled = !(!state.loading && nameValid && emailValid && pwEval.valid && passwordsMatch && state.privacyRead);
       }
     }
 
@@ -563,8 +573,8 @@
       if (list) {
         list.innerHTML = ev.rules.map((r) => `
           <li class="flex items-center gap-1.5 ${r.passed ? 'text-ok' : 'text-ink-3'}">
-            <span class="font-bold ${r.passed ? 'text-ok' : 'text-ink-3 opacity-50'}">✓</span>
-            <span>${esc(r.label)}</span>
+            <span class="font-bold ${r.passed ? 'text-ok' : 'text-ink-3'}" aria-hidden="true">${r.passed ? '✓' : '○'}</span>
+            <span>${esc(r.label)}<span class="sr-only">${r.passed ? ' (tamam)' : ' (eksik)'}</span></span>
           </li>
         `).join('');
       }
@@ -612,8 +622,8 @@
         state.infoMsg = '';
 
         if (state.loginRole === 'municipality') {
-          if (!state.loginPassword) {
-            state.errorMsg = 'Lütfen belediye yetkili şifresini girin.';
+          if (!state.muniUsername.trim() || !state.loginPassword) {
+            state.errorMsg = 'Lütfen görevli kullanıcı adınızı ve şifrenizi girin.';
             draw();
             return;
           }
@@ -622,9 +632,8 @@
           try {
             const res = await apiFetch('/auth/municipality', {
               method: 'POST',
-              body: JSON.stringify({ username: state.muniUsername.trim() || 'admin', password: state.loginPassword }),
+              body: JSON.stringify({ username: state.muniUsername.trim(), password: state.loginPassword }),
             });
-            saveSession(res);
             onAuthenticated(res);
           } catch (err) {
             state.errorMsg = err.message || 'Belediye girişi başarısız.';
@@ -655,14 +664,12 @@
             method: 'POST',
             body: JSON.stringify({ email: isUsername ? cleanId : cleanEmail, password: state.loginPassword }),
           });
-          saveSession(res);
           onAuthenticated(res);
         } catch (err) {
           state.loading = false;
           if (err.data?.error === 'email_not_verified') {
             state.pendingEmail = err.data.email || cleanEmail;
             state.deliveryMode = err.data.deliveryMode || 'smtp';
-            state.senderEmail = err.data.senderEmail || '';
             state.devCodeHint = err.data.devCode || '';
             state.otpDigits = ['', '', '', '', '', ''];
             state.mode = 'verify';
@@ -682,12 +689,13 @@
         document.getElementById('reg-email')?.addEventListener('input', (e) => { state.regEmail = e.target.value; updateRegisterLiveUi(); });
         document.getElementById('reg-password')?.addEventListener('input', (e) => { state.regPassword = e.target.value; updateRegisterLiveUi(); });
         document.getElementById('reg-password-confirm')?.addEventListener('input', (e) => { state.regPasswordConfirm = e.target.value; updateRegisterLiveUi(); });
+        document.getElementById('reg-privacy')?.addEventListener('change', (e) => { state.privacyRead = e.target.checked; updateRegisterLiveUi(); });
         document.getElementById('btn-toggle-reg-pw')?.addEventListener('click', () => { state.showRegPw = !state.showRegPw; draw(); });
 
         document.getElementById('auth-register-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const pwEval = evaluatePassword(state.regPassword);
-          if (!isValidFullName(state.fullName) || !isValidEmail(state.regEmail) || !pwEval.valid || state.regPassword !== state.regPasswordConfirm) {
+          if (!isValidFullName(state.fullName) || !isValidEmail(state.regEmail) || !pwEval.valid || !state.privacyRead || state.regPassword !== state.regPasswordConfirm) {
             state.errorMsg = 'Lütfen tüm kayıt alanlarını kurallara uygun doldurun.';
             draw();
             return;
@@ -702,11 +710,11 @@
                 fullName: state.fullName.trim(),
                 email: normalizeEmail(state.regEmail),
                 password: state.regPassword,
+                privacyNoticeRead: true,
               }),
             });
             state.pendingEmail = res.email || normalizeEmail(state.regEmail);
             state.deliveryMode = res.deliveryMode || 'smtp';
-            state.senderEmail = res.senderEmail || '';
             state.devCodeHint = res.devCode || '';
             state.otpDigits = ['', '', '', '', '', ''];
             state.loading = false;
@@ -779,7 +787,6 @@
               body: JSON.stringify({ email: state.pendingEmail, code }),
             });
             if (cooldownTimer) clearInterval(cooldownTimer);
-            saveSession(res);
             onAuthenticated(res);
           } catch (err) {
             state.loading = false;
@@ -799,11 +806,10 @@
               body: JSON.stringify({ email: state.pendingEmail }),
             });
             state.deliveryMode = res.deliveryMode || state.deliveryMode;
-            state.senderEmail = res.senderEmail || state.senderEmail;
             state.devCodeHint = res.devCode || '';
             state.otpDigits = ['', '', '', '', '', ''];
             state.loading = false;
-            state.infoMsg = 'Yeni 6 haneli doğrulama kodu gönderildi.';
+            state.infoMsg = res.message || 'Yeni 6 haneli doğrulama kodu gönderildi.';
             startCooldown(60);
             draw();
             root.querySelector('[data-otp-idx="0"]')?.focus();

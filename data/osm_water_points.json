@@ -1,0 +1,979 @@
+{
+    "source": "© OpenStreetMap katkıcıları",
+    "license": "ODbL 1.0",
+    "osmTimestamp": "2026-12-21T20:18:25Z",
+    "points": [
+        {
+            "id": "osm-node-10276838382",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.817247,
+                28.916718
+            ],
+            "neighborhood": "",
+            "district": "Selendi",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10276838382",
+            "sourceDate": "2022-12-20"
+        },
+        {
+            "id": "osm-node-10792846905",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.569814,
+                27.332926
+            ],
+            "neighborhood": "Karakoca Mahallesi",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10792846905",
+            "sourceDate": "2026-02-12"
+        },
+        {
+            "id": "osm-node-10792847005",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.981427,
+                27.496482
+            ],
+            "neighborhood": "",
+            "district": "Akhisar",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10792847005",
+            "sourceDate": "2023-04-07"
+        },
+        {
+            "id": "osm-node-10792847205",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.995636,
+                27.493676
+            ],
+            "neighborhood": "",
+            "district": "Akhisar",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10792847205",
+            "sourceDate": "2023-04-07"
+        },
+        {
+            "id": "osm-node-11244948944",
+            "title": "Hayrat",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.613808,
+                27.433845
+            ],
+            "neighborhood": "1.Anafartalar Mahallesi",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/11244948944",
+            "sourceDate": "2023-10-07"
+        },
+        {
+            "id": "osm-node-11265023247",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.481167,
+                28.02851
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/11265023247",
+            "sourceDate": "2023-10-15"
+        },
+        {
+            "id": "osm-node-12165887411",
+            "title": "Hayrat",
+            "category": "fountain",
+            "kind": "Musluk",
+            "coordinates": [
+                38.610954,
+                27.37759
+            ],
+            "neighborhood": "Uncubozköy Mahallesi",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/12165887411",
+            "sourceDate": "2026-09-27"
+        },
+        {
+            "id": "osm-node-12285222882",
+            "title": "Çeşme",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.239426,
+                28.696382
+            ],
+            "neighborhood": "Konak Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/12285222882",
+            "sourceDate": "2024-10-24"
+        },
+        {
+            "id": "osm-node-12285222883",
+            "title": "Şadırvan",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.239835,
+                28.696741
+            ],
+            "neighborhood": "Konak Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/12285222883",
+            "sourceDate": "2024-10-24"
+        },
+        {
+            "id": "osm-node-13404311868",
+            "title": "Kırsal çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Kırsal çeşme",
+            "coordinates": [
+                38.369036,
+                27.719617
+            ],
+            "neighborhood": "",
+            "district": "Turgutlu",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/13404311868",
+            "sourceDate": "2025-12-25"
+        },
+        {
+            "id": "osm-node-13409111864",
+            "title": "Gelinindi Çeşmesi",
+            "category": "fountain",
+            "kind": "Kırsal çeşme",
+            "coordinates": [
+                38.348054,
+                28.205844
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/13409111864",
+            "sourceDate": "2025-12-26"
+        },
+        {
+            "id": "osm-node-13634609836",
+            "title": "Water tap in cemetery",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.274684,
+                28.624756
+            ],
+            "neighborhood": "",
+            "district": "Alaşehir",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/13634609836",
+            "sourceDate": "2026-03-10"
+        },
+        {
+            "id": "osm-node-13904353713",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.368901,
+                27.719435
+            ],
+            "neighborhood": "",
+            "district": "Turgutlu",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/13904353713",
+            "sourceDate": "2026-06-02"
+        },
+        {
+            "id": "osm-node-13917466351",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.365688,
+                28.181357
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/13917466351",
+            "sourceDate": "2026-06-07"
+        },
+        {
+            "id": "osm-node-14269945300",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.421633,
+                28.208403
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/14269945300",
+            "sourceDate": "2026-10-10"
+        },
+        {
+            "id": "osm-node-14269957584",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.405291,
+                28.195628
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/14269957584",
+            "sourceDate": "2026-10-10"
+        },
+        {
+            "id": "osm-node-14269990445",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.421688,
+                28.197969
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/14269990445",
+            "sourceDate": "2026-10-10"
+        },
+        {
+            "id": "osm-node-14269991333",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.466339,
+                28.198232
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/14269991333",
+            "sourceDate": "2026-10-10"
+        },
+        {
+            "id": "osm-node-14270016328",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.397634,
+                28.190967
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/14270016328",
+            "sourceDate": "2026-10-10"
+        },
+        {
+            "id": "osm-node-14488470552",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.585606,
+                27.425713
+            ],
+            "neighborhood": "Turgutalp Mahallesi",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/14488470552",
+            "sourceDate": "2026-12-14"
+        },
+        {
+            "id": "osm-node-1924802141",
+            "title": "Aç Öldüren Suyu Oğlak Çeşmesi",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.541056,
+                27.460797
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/1924802141",
+            "sourceDate": "2026-12-14"
+        },
+        {
+            "id": "osm-node-1924802142",
+            "title": "Sülüklü Göl Çeşmesi",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.571655,
+                27.499316
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/1924802142",
+            "sourceDate": "2012-09-21"
+        },
+        {
+            "id": "osm-node-1924802463",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.549943,
+                27.486175
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/1924802463",
+            "sourceDate": "2012-09-21"
+        },
+        {
+            "id": "osm-node-1924802629",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.554634,
+                27.509613
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/1924802629",
+            "sourceDate": "2012-09-21"
+        },
+        {
+            "id": "osm-node-2502947609",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.526467,
+                27.582684
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/2502947609",
+            "sourceDate": "2013-10-20"
+        },
+        {
+            "id": "osm-node-2513833137",
+            "title": "Nurkadın Çeşmesi",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.578658,
+                27.48042
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/2513833137",
+            "sourceDate": "2013-10-30"
+        },
+        {
+            "id": "osm-node-3970250542",
+            "title": "Çeşme",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.615449,
+                27.427807
+            ],
+            "neighborhood": "Yarhasanlar Mahallesi",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/3970250542",
+            "sourceDate": "2026-02-10"
+        },
+        {
+            "id": "osm-node-4439732178",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                39.292651,
+                27.589307
+            ],
+            "neighborhood": "",
+            "district": "Soma",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/4439732178",
+            "sourceDate": "2016-10-09"
+        },
+        {
+            "id": "osm-node-5744647536",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.481217,
+                28.137314
+            ],
+            "neighborhood": "Sağlık",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/5744647536",
+            "sourceDate": "2018-07-07"
+        },
+        {
+            "id": "osm-node-8721136634",
+            "title": "Musluk (isimsiz)",
+            "category": "fountain",
+            "kind": "Musluk",
+            "coordinates": [
+                38.489496,
+                28.30546
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/8721136634",
+            "sourceDate": "2021-09-19"
+        },
+        {
+            "id": "osm-node-8721159972",
+            "title": "Musluk (isimsiz)",
+            "category": "fountain",
+            "kind": "Musluk",
+            "coordinates": [
+                38.194205,
+                28.663782
+            ],
+            "neighborhood": "Selimiye Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/8721159972",
+            "sourceDate": "2021-09-19"
+        },
+        {
+            "id": "osm-node-8721162166",
+            "title": "Musluk (isimsiz)",
+            "category": "fountain",
+            "kind": "Musluk",
+            "coordinates": [
+                38.184714,
+                28.674094
+            ],
+            "neighborhood": "Dadağlı Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/8721162166",
+            "sourceDate": "2021-09-19"
+        },
+        {
+            "id": "osm-node-8721164184",
+            "title": "Musluk (isimsiz)",
+            "category": "fountain",
+            "kind": "Musluk",
+            "coordinates": [
+                38.184217,
+                28.678142
+            ],
+            "neighborhood": "Dadağlı Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/8721164184",
+            "sourceDate": "2021-09-19"
+        },
+        {
+            "id": "osm-node-9107557020",
+            "title": "Musluk (isimsiz)",
+            "category": "fountain",
+            "kind": "Musluk",
+            "coordinates": [
+                38.82976,
+                28.895942
+            ],
+            "neighborhood": "",
+            "district": "Selendi",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/9107557020",
+            "sourceDate": "2021-09-20"
+        },
+        {
+            "id": "osm-node-9169357837",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.805936,
+                28.898749
+            ],
+            "neighborhood": "",
+            "district": "Selendi",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/9169357837",
+            "sourceDate": "2021-10-13"
+        },
+        {
+            "id": "osm-way-1413241226",
+            "title": "Şadırvan",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.615048,
+                27.40397
+            ],
+            "neighborhood": "Akmescit Mahallesi",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/1413241226",
+            "sourceDate": "2025-07-08"
+        },
+        {
+            "id": "osm-way-1442121189",
+            "title": "Çeşme",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.962861,
+                27.780027
+            ],
+            "neighborhood": "",
+            "district": "Akhisar",
+            "status": "active",
+            "potable": "yes",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/1442121189",
+            "sourceDate": "2025-10-14"
+        },
+        {
+            "id": "osm-way-654532156",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.237362,
+                28.698857
+            ],
+            "neighborhood": "Cumhuriyet Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/654532156",
+            "sourceDate": "2018-12-12"
+        },
+        {
+            "id": "osm-way-654987525",
+            "title": "Çeşme (isimsiz)",
+            "category": "fountain",
+            "kind": "Çeşme",
+            "coordinates": [
+                38.239,
+                28.688365
+            ],
+            "neighborhood": "Mimar Sinan Mahallesi",
+            "district": "Sarıgöl",
+            "status": "active",
+            "potable": "unknown",
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/654987525",
+            "sourceDate": "2018-12-14"
+        },
+        {
+            "id": "osm-node-10276833460",
+            "title": "Su tesisi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su tesisi",
+            "coordinates": [
+                38.815567,
+                28.906872
+            ],
+            "neighborhood": "",
+            "district": "Selendi",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10276833460",
+            "sourceDate": "2022-12-20"
+        },
+        {
+            "id": "osm-node-10276855590",
+            "title": "Su tesisi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su tesisi",
+            "coordinates": [
+                38.817475,
+                28.916508
+            ],
+            "neighborhood": "",
+            "district": "Selendi",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10276855590",
+            "sourceDate": "2022-12-20"
+        },
+        {
+            "id": "osm-node-10302464401",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.767114,
+                27.532746
+            ],
+            "neighborhood": "",
+            "district": "Saruhanlı",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/10302464401",
+            "sourceDate": "2023-01-03"
+        },
+        {
+            "id": "osm-node-1872286750",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.578563,
+                27.612736
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/1872286750",
+            "sourceDate": "2012-08-19"
+        },
+        {
+            "id": "osm-node-2502947979",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.596284,
+                27.592493
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/2502947979",
+            "sourceDate": "2013-10-20"
+        },
+        {
+            "id": "osm-node-3939071905",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.491756,
+                28.163196
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/3939071905",
+            "sourceDate": "2016-01-11"
+        },
+        {
+            "id": "osm-node-3947246257",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.480358,
+                28.168898
+            ],
+            "neighborhood": "",
+            "district": "Salihli",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/3947246257",
+            "sourceDate": "2026-09-28"
+        },
+        {
+            "id": "osm-node-4669465374",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.65293,
+                27.336189
+            ],
+            "neighborhood": "Muradiye Mahallesi",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/4669465374",
+            "sourceDate": "2026-07-08"
+        },
+        {
+            "id": "osm-node-8008811730",
+            "title": "Su kulesi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su kulesi",
+            "coordinates": [
+                38.738903,
+                27.575711
+            ],
+            "neighborhood": "",
+            "district": "Saruhanlı",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/node/8008811730",
+            "sourceDate": "2020-10-15"
+        },
+        {
+            "id": "osm-way-1414457962",
+            "title": "Su Deposu",
+            "category": "reservoir",
+            "kind": "Su deposu",
+            "coordinates": [
+                38.556215,
+                27.441368
+            ],
+            "neighborhood": "",
+            "district": "Şehzadeler",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/1414457962",
+            "sourceDate": "2026-12-14"
+        },
+        {
+            "id": "osm-way-1507456158",
+            "title": "Su deposu (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su deposu",
+            "coordinates": [
+                38.702382,
+                27.334622
+            ],
+            "neighborhood": "",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/1507456158",
+            "sourceDate": "2026-05-01"
+        },
+        {
+            "id": "osm-way-753837942",
+            "title": "İZSU Manisa Tesisleri",
+            "category": "reservoir",
+            "kind": "Su tesisi",
+            "coordinates": [
+                38.68887,
+                27.31871
+            ],
+            "neighborhood": "",
+            "district": "Yunusemre",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/753837942",
+            "sourceDate": "2023-05-29"
+        },
+        {
+            "id": "osm-way-833247555",
+            "title": "Su tesisi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su tesisi",
+            "coordinates": [
+                39.215297,
+                27.637133
+            ],
+            "neighborhood": "",
+            "district": "Soma",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/833247555",
+            "sourceDate": "2020-08-02"
+        },
+        {
+            "id": "osm-way-833247556",
+            "title": "Su tesisi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su tesisi",
+            "coordinates": [
+                39.21539,
+                27.636897
+            ],
+            "neighborhood": "",
+            "district": "Soma",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/833247556",
+            "sourceDate": "2020-08-02"
+        },
+        {
+            "id": "osm-way-833247558",
+            "title": "Su tesisi (isimsiz)",
+            "category": "reservoir",
+            "kind": "Su tesisi",
+            "coordinates": [
+                39.214584,
+                27.630029
+            ],
+            "neighborhood": "",
+            "district": "Soma",
+            "status": "active",
+            "potable": null,
+            "intermittent": false,
+            "source": "OpenStreetMap",
+            "sourceUrl": "https://www.openstreetmap.org/way/833247558",
+            "sourceDate": "2020-08-02"
+        }
+    ]
+}

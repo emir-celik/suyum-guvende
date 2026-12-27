@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/calculations.php';
+require_once __DIR__ . '/mailer.php';
 
 function loadWaterData(): array
 {
@@ -33,7 +34,9 @@ function getDb(): PDO
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
     $pdo->exec('PRAGMA foreign_keys = ON;');
-    $pdo->exec('PRAGMA journal_mode = WAL;');
+    // Ağ diski kullanan paylaşımlı sunucularda WAL güvenli değildir; orada SUYUM_DB_JOURNAL=DELETE yazılır
+    $pdo->exec('PRAGMA journal_mode = ' . (strtoupper(envVal('SUYUM_DB_JOURNAL', '')) === 'DELETE' ? 'DELETE' : 'WAL') . ';');
+    $pdo->exec('PRAGMA busy_timeout = 8000;');
 
     initSchemaAndSeed($pdo);
     return $pdo;
@@ -72,6 +75,9 @@ function ensureLeakReportStageColumns(PDO $pdo): void
     }
     if (!in_array('parent_report_id', $cols, true)) {
         $pdo->exec("ALTER TABLE leak_reports ADD COLUMN parent_report_id TEXT");
+    }
+    if (!in_array('stage_checks', $cols, true)) {
+        $pdo->exec("ALTER TABLE leak_reports ADD COLUMN stage_checks TEXT");
     }
 }
 
@@ -162,6 +168,24 @@ function ensureMaskiOpsTables(PDO $pdo): void
             OlusturmaTarihi TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_yakin_bildirim_abone ON YakinBildirim (AboneNo, BildirimId DESC);
+
+        CREATE TABLE IF NOT EXISTS RizaKaydi (
+            RizaId INTEGER PRIMARY KEY AUTOINCREMENT,
+            KullaniciId INTEGER NOT NULL REFERENCES Kullanici (KullaniciId) ON DELETE CASCADE,
+            Tur TEXT NOT NULL CHECK (Tur IN ('aydinlatma','yasli_bakim')),
+            MetinSurumu TEXT NOT NULL,
+            Durum TEXT NOT NULL CHECK (Durum IN ('verildi','geri_cekildi')),
+            Tarih TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_riza_kullanici ON RizaKaydi (KullaniciId, Tur, RizaId DESC);
+
+        CREATE TABLE IF NOT EXISTS UrunOlayi (
+            Gun TEXT NOT NULL,
+            Olay TEXT NOT NULL,
+            Sekme TEXT NOT NULL DEFAULT '',
+            Sayac INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (Gun, Olay, Sekme)
+        );
     ");
 
     $now = gmdate('c');
@@ -373,10 +397,12 @@ function initSchemaAndSeed(PDO $pdo): void
         $insUser = $pdo->prepare(
             'INSERT OR IGNORE INTO Kullanici (KullaniciAdi, AdSoyad, Eposta, ParolaOzeti, Rol, EpostaDogrulandi, Aktif, OlusturmaTarihi) VALUES (?, ?, ?, ?, ?, 1, 1, ?)'
         );
-        $muniPw = getenv('SUYUM_MUNICIPALITY_PASSWORD') ?: 'belediye123';
-        $adminPw = getenv('SUYUM_ADMIN_PASSWORD') ?: 'admin123';
+        // Üretimde şifre tanımlanmadıysa bilinen demo şifresi yerine rastgele biri atanır
+        $production = isProduction();
+        $muniPw = envVal('SUYUM_MUNICIPALITY_PASSWORD') ?: ($production ? bin2hex(random_bytes(16)) : 'belediye123');
+        $adminPw = envVal('SUYUM_ADMIN_PASSWORD') ?: ($production ? bin2hex(random_bytes(16)) : 'admin123');
         $insUser->execute(['belediye', 'MASKİ Operasyon', 'belediye@manisa.bel.tr', password_hash($muniPw, PASSWORD_DEFAULT), 'belediye', $now]);
-        $insUser->execute(['admin', 'Sistem Yöneticisi', 'admin@manisa.bel.tr', password_hash($adminPw, PASSWORD_DEFAULT), 'yonetici', $now]);
+        $insUser->execute(['admin', 'Sistem Yöneticisi', envVal('SUYUM_ADMIN_EMAIL', 'admin@manisa.bel.tr'), password_hash($adminPw, PASSWORD_DEFAULT), 'yonetici', $now]);
 
         $insIlce = $pdo->prepare('INSERT INTO Ilce (Ad, VerilenM3, OlculenM3) VALUES (?, ?, ?)');
         $ilceIds = [];

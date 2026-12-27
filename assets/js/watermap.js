@@ -1,224 +1,67 @@
 (() => {
-  const { apiFetch, esc, formatNum, normalizeKey, refreshIcons, getChartOptions } = window.SuyumApi;
+  const { apiFetch, esc, formatNum, normalizeKey, refreshIcons, getChartOptions, getTheme } = window.SuyumApi;
+  const { iconUrl, chipUrl, clusterProperties, clusterIcon } = window.SuyumMapIcons;
 
-  const MANISA_BOUNDS = [
-    [38.05, 26.85],
-    [39.42, 29.20],
-  ];
+  // [batı, güney], [doğu, kuzey]
+  const MANISA_EXTENT = [[27.05, 38.05], [29.1, 39.4]];
+  const MAX_BOUNDS = [[26.3, 37.5], [29.9, 39.95]];
 
   const MAP_CATEGORIES = [
     { id: 'all', label: 'Tümü', icon: 'layers' },
-    { id: 'reservoir', label: 'Su Depoları', icon: 'building' },
-    { id: 'fountain', label: 'Çeşmeler', icon: 'waves' },
-    { id: 'leak', label: 'Kaçaklar', icon: 'alert-triangle' },
-    { id: 'maintenance', label: 'Arızalar', icon: 'wrench' },
-    { id: 'rainwater', label: 'Yağmur Suyu', icon: 'cloud-rain' },
-    { id: 'outage', label: 'Su Kesintileri', icon: 'ban' },
+    { id: 'leak', label: 'İhbarlar' },
+    { id: 'outage', label: 'Su Kesintileri' },
+    { id: 'maintenance', label: 'Arızalar' },
+    { id: 'fountain', label: 'Çeşmeler' },
+    { id: 'reservoir', label: 'Su Depoları' },
+    { id: 'rainwater', label: 'Yağmur Suyu' },
   ];
+  const REPORT_CATEGORIES = ['leak', 'maintenance', 'outage'];
 
   let mapInstance = null;
+  let renderSeq = 0;
   let geoCache = null;
   let districtTrendChart = null;
 
   async function loadGeoLayers() {
     if (geoCache) return geoCache;
     const [mask, districts] = await Promise.all([
-      fetch('public/manisa-mask.geojson').then((r) => r.json()).catch(() => null),
-      fetch('public/manisa-districts.geojson').then((r) => r.json()).catch(() => null),
+      window.SuyumBasemap.loadMask(),
+      fetch(window.SuyumApi.asset('public/manisa-districts.geojson')).then((r) => r.json()).catch(() => null),
     ]);
-    geoCache = { mask, districts, neighborhoods: null };
+    geoCache = { mask, districts };
     return geoCache;
   }
 
-  function createCustomIcon(category, status) {
-    let glyph = '';
-    let ringClass = 'border-accent-line bg-accent-soft';
-    let dotBg = 'bg-accent-soft';
-    const isAcousticLeak = category === 'leak';
+  const { stageOf } = window.SuyumStages;
+  const Stages = window.SuyumStages;
+  const iconKey = (p) => (p.category === 'leak' ? `leak-${stageOf(p)}` : p.category);
 
-    switch (category) {
-      case 'reservoir':
-        glyph = `<svg class="w-3.5 h-3.5 text-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>`;
-        ringClass = 'border-info-line bg-info-soft';
-        dotBg = 'bg-info-soft';
-        break;
-      case 'fountain':
-        glyph = `<svg class="w-3.5 h-3.5 text-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>`;
-        ringClass = 'border-ok-line bg-ok-soft';
-        dotBg = 'bg-ok-soft';
-        break;
-      case 'leak':
-        glyph = `<svg class="w-3.5 h-3.5 text-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
-        ringClass = 'border-bad-line bg-bad-soft';
-        dotBg = 'bg-bad-solid';
-        break;
-      case 'maintenance':
-        glyph = `<svg class="w-3.5 h-3.5 text-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;
-        ringClass = 'border-warn-line bg-warn-soft';
-        dotBg = 'bg-warn-solid';
-        break;
-      case 'rainwater':
-        glyph = `<svg class="w-3.5 h-3.5 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></svg>`;
-        ringClass = 'border-accent-line bg-accent-soft';
-        dotBg = 'bg-accent-solid';
-        break;
-      case 'outage':
-        glyph = `<svg class="w-3.5 h-3.5 text-bad" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>`;
-        ringClass = 'border-bad-line bg-bad-soft';
-        dotBg = 'bg-bad-solid';
-        break;
-    }
-
-    const html = `
-      <div class="relative flex items-center justify-center">
-        ${isAcousticLeak ? '<span class="absolute -inset-3 rounded-full border-2 border-bad-line opacity-75 pointer-events-none"></span><span class="absolute -inset-6 rounded-full border border-bad-line pointer-events-none"></span>' : ''}
-        <div class="w-7 h-7 rounded-lg ${ringClass} border-2 flex items-center justify-center text-ink shadow-sm transition-all duration-300 hover:scale-125 z-10">
-          ${glyph}
-        </div>
-        ${status === 'warning' ? `<span class="absolute -top-1 -right-1 flex h-2.5 w-2.5 z-20"><span class="absolute inline-flex h-full w-full rounded-full ${dotBg} opacity-80"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 ${dotBg}"></span></span>` : ''}
-      </div>
-    `;
-
-    return L.divIcon({
-      html,
-      className: 'custom-leaflet-marker',
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-      popupAnchor: [0, -16],
-    });
-  }
-
-  function createDistrictBadgeIcon(name, pop, isSelected) {
-    const popStr = pop >= 1000 ? `${(pop / 1000).toFixed(0)}K` : `${pop}`;
-    const html = `
-      <div class="cursor-pointer transition-all duration-300 transform hover:scale-110">
-        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full shadow-sm border transition-all ${
-          isSelected
-            ? 'bg-accent-solid border-line text-white font-semibold scale-105 ring-2 ring-accent-line'
-            : 'bg-surface border-line text-accent hover:bg-muted hover:border-accent-line font-bold'
-        }">
-          <span class="w-2 h-2 rounded-full ${isSelected ? 'bg-surface' : 'bg-accent-soft'}"></span>
-          <span class="text-[11px] tracking-tight whitespace-nowrap">${esc(name)}</span>
-          <span class="text-[11px] px-1 rounded-md ${isSelected ? 'bg-accent-solid text-white' : 'bg-muted text-ink-2'}">${popStr}</span>
-        </div>
-      </div>
-    `;
-    return L.divIcon({
-      html,
-      className: 'district-label-pin',
-      iconSize: [110, 26],
-      iconAnchor: [55, 13],
-    });
-  }
-
-  function districtTooltipHtml(districtInfo, displayName) {
+  function districtTooltipHtml(d) {
     return `
-      <div style="font-family: inherit; font-size: 11px;">
-        <strong style="color: #38bdf8; font-size: 13px;">${esc(displayName)} İlçesi</strong><br/>
-        <span style="color: #94a3b8;">Nüfus:</span> <strong style="color: #0ea5e9;">${formatNum(districtInfo?.population || 0)}</strong><br/>
-        <span style="color: #94a3b8;">Günlük Tüketim:</span> <strong style="color: #06b6d4;">${districtInfo?.dailyConsumedLitres ? (districtInfo.dailyConsumedLitres / 1000000).toFixed(1) : 0} M Litre</strong><br/>
-        <span style="color: #94a3b8;">Kayıp Oranı:</span> <strong style="color: #f43f5e;">%${(districtInfo?.lossPercentage || 15).toFixed(1)}</strong><br/>
-        <div style="margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(148,163,184,0.25); color: #38bdf8; font-weight: 600;">
-          İlçeye odaklanmak için tıklayın
-        </div>
-      </div>
-    `;
+      <div class="text-[11px] text-ink-3 leading-relaxed">
+        <strong class="block text-[13px] text-accent">${esc(d.displayName)} İlçesi</strong>
+        Nüfus: <strong class="text-ink">${formatNum(d.population || 0)}</strong><br/>
+        Günlük tüketim: <strong class="text-ink">${((d.dailyConsumedLitres || 0) / 1000000).toFixed(1)} M Litre</strong><br/>
+        Kayıp oranı: <strong class="text-bad">%${(d.lossPercentage || 0).toFixed(1)}</strong>
+      </div>`;
   }
 
-  function neighborhoodTooltipHtml(p) {
-    const hasDemo = typeof p.population === 'number' && typeof p.dailyConsumptionLitres === 'number';
-    const isHigh = p.riskLevel === 'high' || (p.activeLeaks || 0) > 0;
-    const statusText = (p.activeLeaks ?? 0) > 0 ? `${p.activeLeaks} aktif kaçak` : 'Şebeke normal';
-    const statusColor = isHigh ? '#f43f5e' : '#10b981';
-    return `
-      <div style="font-family: inherit; font-size: 11px;">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px;">
-          <strong style="color: #10b981; font-size: 13px;">${esc(p.name)}</strong>
-          <span style="font-size: 9px; padding: 1px 6px; border-radius: 6px; background: rgba(56, 189, 248, 0.15); color: #0284c7;">${esc(p.district || '')}</span>
-        </div>
-        ${hasDemo
-          ? `<span style="color: #d97706;">Demo nüfus:</span> <strong>${formatNum(p.population)}</strong><br/><span style="color: #d97706;">Demo tüketim:</span> <strong style="color: #06b6d4;">${((p.dailyConsumptionLitres ?? 0) / 1000000).toFixed(2)} M Litre</strong><br/><div style="margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(148,163,184,0.25); color: ${statusColor}; font-weight: 700;">${esc(statusText)} · Demo</div>`
-          : `<span style="color: #64748b;">Sınır kaynağı: OpenStreetMap</span><br/><span style="color: #d97706;">Bu mahalle için doğrulanmış tüketim verisi yok.</span>`
-        }
-      </div>
-    `;
-  }
-
-  const LEAK_STAGES = [
-    {
-      stage: 1,
-      short: 'Alındı',
-      title: '1. İhbar Alındı & Doğrulama',
-      unit: 'SCADA & Çağrı Komuta Merkezi',
-      eta: '0–15 dk',
-      icon: 'clipboard-check',
-      desc: 'Bildiriminiz kayıt altına alındı. Konum, mahalle hattı ve çevredeki basınç sensörleri kontrol edilerek aciliyet derecesi belirleniyor.',
-      checklist: [
-        'GPS koordinatı ve şebeke boru hattı eşleştirmesi yapıldı',
-        'Aynı bölgeden gelen mükerrer ihbarlar kontrol edildi',
-        'Öncelik puanı atanarak ilgili ilçe ekibine iş emri açıldı',
-      ],
-      citizenNote: 'Bölgede su birikintisi artarsa fotoğraf ekleyerek bildirimi güncelleyebilirsiniz.',
-    },
-    {
-      stage: 2,
-      short: 'Ekip Sevk',
-      title: '2. Saha Ekibi Sevk & Tespit',
-      unit: 'İlçe Arıza & Akustik Tespit Ekibi',
-      eta: '15–45 dk',
-      icon: 'truck',
-      desc: 'MASKİ mobil arıza ekibi olay yerine yönlendirildi. Akustik yer dinleme cihazı ve hat basınç ölçümü ile sızıntının tam kaynağı tespit ediliyor.',
-      checklist: [
-        'Mobil arıza aracı ve ekipman bölgeye sevk edildi',
-        'Akustik dinleme ile yeraltı boru çatlağının tam noktası belirleniyor',
-        'Kazı güvenliği için trafik ve çevre emniyet şeridi hazırlanıyor',
-      ],
-      citizenNote: 'Ekip sahaya ulaştığında güvenlik şeridi çevresinde araç park edilmemesi çalışmayı hızlandırır.',
-    },
-    {
-      stage: 3,
-      short: 'Onarım',
-      title: '3. Hat İzolasyonu & Onarım',
-      unit: 'Ana İsale & Şebeke Bakım Timi',
-      eta: '1–3 saat',
-      icon: 'wrench',
-      desc: 'Arızalı hat bölümündeki vanalar kontrollü olarak kapatıldı. Kazı, hasarlı boru/kelepçe değişimi ve kaynak işlemleri yürütülüyor.',
-      checklist: [
-        'Bölgesel hat vanaları izole edilerek su kaybı durduruldu',
-        'Hasarlı boru hattı / conta sökülüp yeni parça monte ediliyor',
-        'Kademeli dolum ile hat içindeki hava tahliye ediliyor',
-      ],
-      citizenNote: 'Onarım süresince çevredeki sokaklarda geçici basınç düşüşü veya kısa süreli su kesintisi yaşanabilir.',
-    },
-    {
-      stage: 4,
-      short: 'Çözüldü',
-      title: '4. Basınç Testi & Çözüldü',
-      unit: 'Kalite Kontrol & Basınç Test Birimi',
-      eta: '15–30 dk',
-      icon: 'check-circle-2',
-      desc: 'Onarım tamamlandı, şebeke basıncı normal seviyeye çıkarıldı ve sızdırmazlık testi başarıyla geçti. Su akışı normale döndü.',
-      checklist: [
-        'Hat basınç ve sızdırmazlık testi başarıyla tamamlandı',
-        'Şebeke debisi ve gece akış sensörleri normale döndü',
-        'Yüzey dolgu/temizlik kaydı açılarak ihbar çözüldü olarak kapatıldı',
-      ],
-      citizenNote: 'İlk birkaç dakika musluklarda hafif hava veya bulanıklık olabilir; kısa süre akıtmanız yeterlidir.',
-    },
-  ];
+  const SAMPLE_NOTE = '<div class="rounded-lg border border-warn-line bg-warn-soft px-2.5 py-1.5 text-xs text-warn"><strong>Örnek kayıt.</strong> Tanıtım amaçlıdır, gerçek bir olayı göstermez.</div>';
 
   function buildPopupHtml(point, isMuni) {
-    const stg = point.stage || (point.status === 'fixed' ? 4 : 1);
-    const stgInfo = LEAK_STAGES[Math.min(3, Math.max(0, stg - 1))];
+    const stg = stageOf(point);
+    const stgInfo = Stages.get(stg);
     const isLeak = point.category === 'leak';
     return `
-      <div class="p-1.5 space-y-2.5 min-w-[270px] max-w-[330px] text-ink" id="popup-box-${esc(point.id)}">
-        <div class="flex items-start justify-between gap-2 border-b border-line pb-2">
-          <span class="font-bold text-sm text-accent leading-snug">${esc(point.title)}</span>
-          <span class="text-[10px] px-2 py-0.5 rounded-full bg-surface-2 border border-line text-ink-2 font-semibold whitespace-nowrap shrink-0">
-            ${esc(point.district)} · ${esc(point.neighborhood)}
-          </span>
+      <div class="p-1.5 space-y-2.5 w-[270px] max-w-full text-ink" id="popup-box-${esc(point.id)}">
+        <div class="flex items-start gap-2.5 pr-7">
+          <img src="${chipUrl(point.category)}" alt="" class="h-9 w-9 shrink-0" />
+          <div class="min-w-0">
+            <span class="block font-bold text-[15px] text-ink leading-snug">${esc(point.title)}</span>
+            <span class="block text-xs text-ink-3 mt-0.5">${esc([point.district, point.neighborhood].filter(Boolean).join(' · '))}</span>
+          </div>
         </div>
+        ${point.isSample ? SAMPLE_NOTE : ''}
         <p class="text-xs text-ink-2 leading-relaxed">${esc(point.details)}</p>
         ${(!isLeak && point.metric) ? `<div class="p-2 rounded-lg bg-muted text-xs font-medium text-ok border border-line">${esc(point.metric)}</div>` : ''}
         <div id="popup-photos-${esc(point.id)}" class="hidden grid grid-cols-3 gap-1.5"></div>
@@ -226,26 +69,19 @@
           <div class="rounded-xl border border-line bg-surface-2 p-3 space-y-2">
             <div class="flex items-center justify-between gap-2 text-xs">
               <span class="font-bold text-ink">${esc(stgInfo.title)}</span>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${stg === 4 ? 'bg-ok-soft text-ok' : 'bg-accent-soft text-accent'}">${stg}/4</span>
+              <span class="stg-badge stg-c${stg}">${stg}/4</span>
             </div>
-            <div class="grid grid-cols-4 gap-1">
-              ${LEAK_STAGES.map((item) => `
-                <div class="space-y-0.5">
-                  <div class="h-1.5 rounded-full ${item.stage <= stg ? (stg === 4 ? 'bg-ok-solid' : 'bg-accent-solid') : 'bg-muted'}"></div>
-                  <div class="text-[9px] text-center truncate ${item.stage === stg ? 'text-accent font-bold' : item.stage < stg ? 'text-ok' : 'text-ink-3'}">${item.short}</div>
-                </div>
-              `).join('')}
-            </div>
-            <p class="text-[11px] text-ink-2 leading-relaxed">${esc(stgInfo.desc)}</p>
-            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-line text-[10px] text-ink-3">
-              <span>Birim: <strong class="text-ink-2">${esc(point.assignedTeam || stgInfo.unit)}</strong></span>
-              <span>Süre: <strong class="text-ink-2">${esc(stgInfo.eta)}</strong></span>
+            ${Stages.bar(stg)}
+            <p class="text-[11px] text-ink-2 leading-relaxed">${esc(stgInfo.citizen)}</p>
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-line text-[11px] text-ink-3">
+              <span>Ekip: <strong class="text-ink-2">${esc(point.assignedTeam || stgInfo.unit)}</strong></span>
+              <span>Hedef: <strong class="text-ink-2">${esc(stgInfo.target)}</strong></span>
             </div>
             ${point.stageNote ? `<div class="rounded-lg bg-surface border border-line px-2 py-1 text-[11px] text-ink-2"><strong>Not:</strong> ${esc(point.stageNote)}</div>` : ''}
             <div class="flex items-center gap-1.5 pt-1">
               <button type="button" id="popup-stages-btn-${esc(point.id)}"
                 class="flex-1 py-1.5 px-2.5 rounded-lg bg-accent-solid text-white text-[11px] font-bold cursor-pointer">
-                Süreç Detayları (4 Aşama)
+                Aşamaları Gör
               </button>
               ${isMuni && point.isDbReport ? `
                 <button type="button" id="popup-admin-btn-${esc(point.id)}"
@@ -256,7 +92,7 @@
             </div>
           </div>
         ` : ''}
-        ${point.reportDate ? `<div class="text-[10px] text-ink-3">Bildirim tarihi: ${esc(point.reportDate)}</div>` : ''}
+        ${point.reportDate ? `<div class="text-[11px] text-ink-3">Bildirim tarihi: ${esc(point.reportDate)}</div>` : ''}
       </div>
     `;
   }
@@ -274,26 +110,20 @@
     const { points, districtsData, neighborhoods, waterQuality = [], focusedCoords, isMuni, onOpenReport, onOpenAdminReport, onNavigateAquaCity } = ctx;
     const districtMap = Object.fromEntries(districtsData.map((d) => [normalizeKey(d.key), d]));
     districtsData.forEach((d) => { districtMap[normalizeKey(d.displayName)] = d; });
-    const neighMap = Object.fromEntries(neighborhoods.map((n) => [normalizeKey(n.name), n]));
-
+    
     const params = new URLSearchParams(window.location.search);
     const urlDist = normalizeKey(params.get('district') || '');
 
     const state = {
       selectedCategory: 'all',
-      mapSearch: '',
       searchFeedback: '',
       selectedDistrictKey: (urlDist && districtMap[urlDist]?.key) ? districtMap[urlDist].key : 'yunusemre',
-      hoveredDistrictKey: null,
-      hoveredNeighborhoodName: null,
       selectedNeighborhoodInfo: null,
-      panelTab: 'overview', // overview | neighborhoods | trend
+      panelTab: 'reports', // reports | overview | neighborhoods | trend
       panelNeighSearch: '',
       showDistrictsLayer: true,
-      showNeighborhoodsLayer: true,
       showDistrictBadges: true,
       showDmaPressureLayer: false,
-      showLegend: false,
       pickReportPointMode: false,
     };
 
@@ -311,127 +141,87 @@
 
     const catCounts = { all: points.length };
     points.forEach((p) => { catCounts[p.category] = (catCounts[p.category] || 0) + 1; });
-    const leakCount = points.filter((p) => p.category === 'leak').length;
-    const reservoirCount = points.filter((p) => p.category === 'reservoir').length;
-    const outageCount = points.filter((p) => p.category === 'outage').length;
 
-    let districtsGeoRef = null;
-    let neighGeoRef = null;
+    const layerToggle = (id, label, on) => `
+      <label class="flex items-center gap-2.5 py-1 cursor-pointer"><input type="checkbox" id="${id}" class="h-4 w-4 accent-[color:var(--accent-solid)]" ${on ? 'checked' : ''} />${label}</label>`;
 
     container.innerHTML = `
       <div class="space-y-4 animate-fade-in">
-        <!-- ModuleHeader (App.tsx ile birebir) -->
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
-          <div class="flex items-center gap-3">
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl border border-accent-line bg-accent-soft text-accent shrink-0">
-              <i data-lucide="map" class="w-5 h-5"></i>
+        <div class="card p-4 space-y-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <h2 class="text-xl font-bold text-ink">Manisa Su Haritası</h2>
+              <p class="text-sm text-ink-3 mt-0.5">İhbarları, kesintileri, çeşmeleri ve su depolarını haritada görün.</p>
             </div>
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-lg font-semibold text-ink">WaterMap — Su Altyapısı Haritası</h2>
-                <span class="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-ink-2">Örnek harita verisi</span>
-                <span class="rounded-md border border-line bg-muted px-2 py-0.5 text-[11px] font-medium text-ink-2">OpenStreetMap sınırları</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="wm-btn-pick-leak" aria-pressed="false" class="wm-btn">
+                <i data-lucide="crosshair" class="w-4 h-4"></i><span>Haritadan işaretle</span>
+              </button>
+              <button type="button" id="wm-btn-report" class="wm-btn bg-bad-solid bg-bad-solid-hover text-white" style="border-color:transparent">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i><span>Kaçak bildir</span>
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <form id="wm-search-form" class="flex flex-1 min-w-[15rem] gap-2">
+              <div class="flex items-center gap-2 bg-surface-2 rounded-lg border border-line px-3 min-w-0 flex-1">
+                <i data-lucide="search" class="w-4 h-4 text-ink-3 shrink-0"></i>
+                <input id="wm-search-input" type="search" aria-label="İlçe, mahalle veya çeşme ara" placeholder="İlçe, mahalle veya çeşme ara"
+                  class="bg-transparent h-10 text-sm text-ink outline-none w-full min-w-0" />
               </div>
-              <p class="text-xs text-ink-3 mt-0.5">Manisa'daki su depoları, çeşmeler, kaçak bildirimleri, arızalar ve planlı kesintiler tek haritada.</p>
-            </div>
+              <button type="submit" class="wm-btn">Ara</button>
+            </form>
+            <select id="wm-toolbar-district" aria-label="İlçe seç" class="h-10 bg-surface-2 text-ink font-semibold text-sm rounded-lg px-3 border border-line cursor-pointer">
+              ${districtsData.map((d) => `<option value="${esc(d.key)}" ${d.key === state.selectedDistrictKey ? 'selected' : ''}>${esc(d.displayName)}</option>`).join('')}
+            </select>
+            <button type="button" id="wm-btn-province" class="wm-btn"><i data-lucide="maximize" class="w-4 h-4"></i><span>Tüm Manisa</span></button>
           </div>
-          ${focusedCoords ? `<button type="button" id="wm-reset-focus" class="text-xs px-3 py-2 rounded-lg bg-muted text-ink hover:bg-muted border border-line cursor-pointer">Merkez görünüme dön</button>` : ''}
+          <div id="wm-cat-bar" class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Haritada gösterilecek noktalar"></div>
         </div>
 
-        <!-- MapToolbar (MapToolbar.tsx ile birebir) -->
-        <div class="flex flex-wrap items-center justify-between gap-3 card p-4 rounded-xl border border-line shadow-sm">
-          <form id="wm-search-form" class="flex w-full sm:w-auto gap-2">
-            <div class="flex items-center gap-2 bg-surface-2 rounded-lg border border-line px-3 min-w-0 flex-1 sm:w-64">
-              <i data-lucide="search" class="w-4 h-4 text-accent shrink-0"></i>
-              <input id="wm-search-input" aria-label="İlçe veya mahalle ara" placeholder="İlçe veya mahalle ara"
-                class="bg-transparent py-2 text-xs text-ink outline-none w-full min-w-0" />
-            </div>
-            <button type="submit" class="px-3 rounded-lg bg-accent-solid text-white text-xs font-bold cursor-pointer">Ara</button>
-            <button type="button" id="wm-locate-btn" aria-label="Konumuma git" title="Konumuma git" class="px-3 rounded-lg border border-line text-ink hover:bg-muted cursor-pointer">
-              <i data-lucide="locate-fixed" class="w-4 h-4"></i>
-            </button>
-          </form>
+        <div id="wm-feedback-box" role="status" class="hidden px-3 py-2 rounded-lg border border-warn-line bg-warn-soft text-sm text-warn flex items-center justify-between gap-2"></div>
 
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-bold text-ink-2 flex items-center gap-1.5 whitespace-nowrap">
-              <i data-lucide="building" class="w-4 h-4 text-accent"></i>
-              İlçe Seç:
-            </span>
-            <div class="relative">
-              <select id="wm-toolbar-district" aria-label="İlçe seç"
-                class="bg-muted text-accent font-bold text-xs rounded-lg px-3 py-2 pr-8 border border-line focus:outline-none focus:border-accent-line cursor-pointer appearance-none shadow-sm">
-                ${districtsData.map((d) => `<option value="${esc(d.key)}" ${d.key === state.selectedDistrictKey ? 'selected' : ''}>${esc(d.displayName)} (${formatNum(d.population)} Kişi)</option>`).join('')}
-              </select>
-              <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-ink-3 absolute right-2.5 top-2.5 pointer-events-none"></i>
-            </div>
-          </div>
-
-          <div id="wm-cat-bar" class="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full"></div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="wm-btn-legend" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-line text-ink-2 cursor-pointer">
-              <i data-lucide="book-open" class="w-3.5 h-3.5"></i><span>Lejant</span>
-            </button>
-            <button type="button" id="wm-btn-districts" title="17 İlçe Sınır Katmanı" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border shadow-sm cursor-pointer bg-accent-soft border-accent-line text-accent">
-              <i data-lucide="building" class="w-3.5 h-3.5 text-accent"></i><span class="hidden md:inline">İlçe Sınırları</span>
-            </button>
-            <button type="button" id="wm-btn-badges" title="Harita Üstü Etiketleri Aç/Kapat" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border shadow-sm cursor-pointer bg-info-soft border-info-line text-info">
-              <i data-lucide="tag" class="w-3.5 h-3.5 text-info"></i><span class="hidden lg:inline">Etiketler</span>
-            </button>
-            <button type="button" id="wm-btn-dma" title="DMA (İzole Bölge) Şebeke Basınç Stresi Haritasını Aç/Kapat" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border shadow-sm cursor-pointer bg-muted border-line text-ink-2 hover:text-ink">
-              <i data-lucide="gauge" class="w-3.5 h-3.5 text-warn"></i><span class="hidden sm:inline">DMA Basınç Analizi</span><span class="sm:hidden">Basınç</span>
-            </button>
-            <button type="button" id="wm-btn-province" title="Tüm Manisa İl Geneline Odaklan" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-muted text-ink-2 border border-line hover:text-ink transition-all cursor-pointer shadow-sm">
-              <i data-lucide="compass" class="w-3.5 h-3.5 text-accent"></i><span class="hidden md:inline">Tüm Manisa</span>
-            </button>
-            <button type="button" id="wm-btn-pick-leak" title="Haritada tıkladığınız noktadan kaçak bildirimi açar" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-2 text-ink-2 border border-line hover:text-ink transition-all cursor-pointer">
-              <i data-lucide="crosshair" class="w-3.5 h-3.5 text-bad"></i><span class="hidden lg:inline">Haritadan İşaretle</span>
-            </button>
-            <button type="button" id="wm-btn-report" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-bad-solid text-white font-bold text-xs shadow-sm transition-all cursor-pointer">
-              <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i><span>Kaçak Bildir</span>
-            </button>
-          </div>
-        </div>
-
-        <div id="wm-feedback-box" class="hidden px-3 py-2 rounded-lg border border-warn-line bg-warn-soft text-xs text-warn flex items-center justify-between gap-2"></div>
-
-        <div id="wm-legend-strip" class="hidden flex flex-wrap gap-3 p-3 rounded-xl bg-surface border border-line text-xs text-ink-2">
-          <span class="inline-flex items-center gap-1.5"><i aria-hidden="true" class="h-2.5 w-2.5 rounded-full bg-info-soft border border-info-line"></i>Depo / çeşme</span>
-          <span class="inline-flex items-center gap-1.5"><i aria-hidden="true" class="h-2.5 w-2.5 rounded-full bg-bad-solid"></i>Kaçak / kesinti</span>
-          <span class="inline-flex items-center gap-1.5"><i aria-hidden="true" class="h-2.5 w-2.5 rounded-full bg-warn-solid"></i>Arıza</span>
-          <span class="inline-flex items-center gap-1.5"><i aria-hidden="true" class="h-2.5 w-2.5 rounded-sm bg-accent-solid"></i>İlçe sınırı</span>
-        </div>
-
-        <!-- 2. Ana Gövde: 12 Sütun (Sol Harita 7/8 Sütun | Sağ AquaSmart İlçe Paneli 5/4 Sütun) -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div class="lg:col-span-7 xl:col-span-8 h-[min(72vh,640px)] min-h-[420px] sm:min-h-[520px] rounded-xl overflow-hidden border border-line shadow-sm relative bg-surface">
-            <div id="wm-leaflet-map" class="w-full h-full"></div>
+          <div id="wm-map-frame" class="scroll-mt-32 lg:col-span-7 xl:col-span-8 h-[min(72vh,640px)] min-h-[420px] sm:min-h-[520px] rounded-xl overflow-hidden border border-line shadow-sm relative bg-surface">
+            <div id="wm-map" class="w-full h-full"></div>
 
-            <!-- MapStatusBadge -->
-            <div id="wm-status-badge" class="absolute top-3 left-14 z-[1000] max-w-[calc(100%-4.5rem)] bg-surface px-3.5 py-1.5 rounded-xl border border-accent-line shadow-sm text-xs text-accent flex flex-wrap items-center gap-2 pointer-events-none"></div>
-
-            <!-- SelectedNeighborhoodCard -->
-            <div id="wm-selected-card" class="hidden absolute bottom-5 left-5 z-[1000] bg-surface p-4 rounded-xl border border-ok-line shadow-sm max-w-sm w-[calc(100%-2.5rem)] animate-fade-in text-xs space-y-3"></div>
-
-            <!-- MapSummaryBadge -->
-            <div class="absolute bottom-4 right-4 z-[1000] hidden sm:flex items-center gap-3 bg-surface px-3.5 py-2 rounded-xl border border-line shadow-sm text-xs font-medium text-ink-2 pointer-events-none">
-              <span class="text-accent font-bold flex items-center gap-1">
-                <i data-lucide="waves" class="w-3.5 h-3.5"></i>
-                ${districtsData.length} ilçe
-              </span>
-              <span class="text-ink-3">|</span>
-              <span class="text-bad font-bold">${leakCount} kaçak</span>
-              <span class="text-ink-3">|</span>
-              <span class="text-info font-bold">${reservoirCount} depo</span>
-              <span class="text-ink-3">|</span>
-              <span class="text-warn font-bold">${outageCount} kesinti</span>
+            <div class="absolute top-3 left-3 z-10 flex flex-col items-start gap-2 max-w-[calc(100%-5rem)]">
+              <div id="wm-status-badge" class="bg-surface px-3 py-1.5 rounded-lg border border-line shadow-sm text-sm text-ink pointer-events-none"></div>
+              <details class="wm-layers bg-surface rounded-lg border border-line shadow-sm text-sm text-ink-2">
+                <summary class="flex items-center gap-2 px-3 py-2 cursor-pointer font-semibold text-ink"><i data-lucide="layers" class="w-4 h-4"></i>Katmanlar ve işaretler</summary>
+                <div class="px-3 pb-3 space-y-2.5 max-h-[20rem] overflow-y-auto">
+                  <div>
+                    ${layerToggle('wm-tg-districts', 'İlçe sınırları', true)}
+                    ${layerToggle('wm-tg-badges', 'İlçe adları', true)}
+                    ${layerToggle('wm-tg-dma', 'Kayıp riski renkleri (örnek veri)', false)}
+                  </div>
+                  <div class="grid gap-2 border-t border-line pt-2.5">
+                    <span class="flex items-center gap-2"><img src="${iconUrl('leak-1')}" alt="" class="wm-legend-icon" />İhbar alındı</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('leak-2')}" alt="" class="wm-legend-icon" />Ekip yolda</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('leak-3')}" alt="" class="wm-legend-icon" />Onarımda</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('leak-4')}" alt="" class="wm-legend-icon" />Çözüldü</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('outage')}" alt="" class="wm-legend-icon" />Su kesintisi</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('maintenance')}" alt="" class="wm-legend-icon" />Arıza çalışması</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('reservoir')}" alt="" class="wm-legend-icon" />Su deposu</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('fountain')}" alt="" class="wm-legend-icon" />Çeşme</span>
+                    <span class="flex items-center gap-2"><img src="${iconUrl('rainwater')}" alt="" class="wm-legend-icon" />Yağmur suyu toplama</span>
+                    <span class="text-xs text-ink-3 leading-snug">Kaçak iğnesindeki dolu dilimler aşamayı,<br/>sayılı halkadaki renkler ihbar türlerini gösterir.</span>
+                  </div>
+                </div>
+              </details>
+              <div id="wm-geo-msg" role="alert" class="hidden max-w-sm rounded-lg border border-warn-line bg-warn-soft shadow-sm px-3 py-2 text-sm text-warn"></div>
             </div>
+
+            <div class="absolute bottom-10 right-3 z-[1] hidden sm:flex items-center gap-3 bg-surface px-3.5 py-2 rounded-xl border border-line shadow-sm text-xs font-bold pointer-events-none">
+              ${['leak', 'outage', 'maintenance', 'reservoir', 'fountain'].map((c) => `<span class="flex items-center gap-1.5 text-ink" title="${esc(MAP_CATEGORIES.find((x) => x.id === c).label)}"><img src="${chipUrl(c)}" alt="${esc(MAP_CATEGORIES.find((x) => x.id === c).label)}" class="h-5 w-5" />${catCounts[c] || 0}</span>`).join('')}
+            </div>
+
+            <div id="wm-selected-card" class="hidden absolute bottom-8 left-3 z-10 bg-surface p-4 rounded-xl border border-line shadow-float max-w-sm w-[calc(100%-1.5rem)] animate-fade-in text-xs space-y-3"></div>
           </div>
 
-          <!-- Sağ Bölüm: AquaSmartDistrictPanel -->
           <div class="lg:col-span-5 xl:col-span-4" id="wm-district-panel"></div>
         </div>
-        <div id="wm-leak-stage-modal-root"></div>
+        <p class="text-xs text-ink-3">Depo, çeşme ve yağmur suyu noktaları ile "Örnek kayıt" yazan ihbar, kesinti ve arızalar tanıtım amaçlıdır.</p>
       </div>
     `;
 
@@ -443,14 +233,12 @@
         const isSelected = state.selectedCategory === cat.id;
         return `
           <button type="button" data-wm-cat="${cat.id}" aria-pressed="${isSelected}"
-            class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
-              isSelected ? 'bg-accent-solid text-white shadow-sm' : 'text-ink-3 hover:text-ink hover:bg-muted'
+            class="flex items-center gap-1.5 px-3 h-9 rounded-full text-sm font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+              isSelected ? 'bg-accent-solid border-transparent text-white' : 'border-line bg-surface-2 text-ink-2 hover:text-ink hover:bg-muted'
             }">
-            <i data-lucide="${cat.icon}" class="w-3.5 h-3.5 shrink-0"></i>
-            <span class="hidden sm:inline">${esc(cat.label)}</span>
-            <span class="hidden sm:inline-flex items-center justify-center min-w-[1.25rem] px-1.5 py-0.5 rounded-full text-[10px] leading-none font-bold ${
-              isSelected ? 'bg-white/20 text-white' : 'bg-surface border border-line text-ink-3'
-            }">${count}</span>
+            ${cat.id === 'all' ? `<i data-lucide="${cat.icon}" class="w-4 h-4 shrink-0"></i>` : `<img src="${chipUrl(cat.id)}" alt="" class="h-5 w-5 shrink-0 -ml-1" />`}
+            <span>${esc(cat.label)}</span>
+            <span class="text-xs font-bold ${isSelected ? 'text-white' : 'text-ink-3'}">${count}</span>
           </button>
         `;
       }).join('');
@@ -468,11 +256,7 @@
       const el = document.getElementById('wm-status-badge');
       if (!el) return;
       const d = districtMap[normalizeKey(state.selectedDistrictKey)] || districtsData[0];
-      el.innerHTML = `
-        <span class="w-2.5 h-2.5 rounded-full bg-ok-solid"></span>
-        <span><strong>${esc(d?.displayName || 'Yunusemre')}</strong> · ilçe özeti</span>
-        ${state.showDmaPressureLayer ? `<span class="ml-1 px-2 py-0.5 rounded-md bg-warn-soft text-warn border border-warn-line font-semibold text-[11px]">Basınç &amp; risk katmanı</span>` : ''}
-      `;
+      el.innerHTML = `Seçili ilçe: <strong>${esc(d?.displayName || '')}</strong>`;
     }
 
     function updateFeedback() {
@@ -557,13 +341,27 @@
       document.getElementById('wm-snc-close')?.addEventListener('click', () => {
         state.selectedNeighborhoodInfo = null;
         renderSelectedNeighborhoodCard();
-        neighGeoRef?.setStyle(getNeighborhoodStyle);
         renderDistrictPanel();
       });
-      document.getElementById('wm-snc-report')?.addEventListener('click', onOpenReport);
+      document.getElementById('wm-snc-report')?.addEventListener('click', () => onOpenReport?.(info.coordinates));
       document.getElementById('wm-snc-aquacity')?.addEventListener('click', () => {
         onNavigateAquaCity?.(info.id, normalizeKey(info.district || state.selectedDistrictKey));
       });
+    }
+
+    function reportListHtml(list) {
+      if (!list.length) return '<p class="p-5 text-center text-sm text-ink-3">Bu ilçede kayıtlı ihbar veya kesinti yok.</p>';
+      return `<div class="space-y-1.5">${list.map((p) => {
+        const label = p.category === 'leak' ? Stages.get(stageOf(p)).short : p.category === 'outage' ? 'Su kesintisi' : 'Arıza çalışması';
+        return `
+          <button type="button" data-wm-report="${esc(p.id)}" class="w-full text-left p-2.5 rounded-xl border border-line bg-surface-2 hover:border-accent-line hover:bg-muted cursor-pointer flex items-start gap-3">
+            <img src="${iconUrl(iconKey(p))}" alt="" class="h-11 w-9 object-contain shrink-0" />
+            <span class="min-w-0">
+              <strong class="block text-sm text-ink leading-snug">${esc(p.title)}</strong>
+              <span class="block text-xs text-ink-3 mt-0.5">${esc([label, p.neighborhood, p.isSample ? 'Örnek kayıt' : p.reportDate].filter(Boolean).join(' · '))}</span>
+            </span>
+          </button>`;
+      }).join('')}</div>`;
     }
 
     function renderDistrictPanel() {
@@ -584,6 +382,11 @@
         n.name.toLowerCase().includes(state.panelNeighSearch.toLowerCase())
       );
 
+      const districtReports = points
+        .filter((p) => REPORT_CATEGORIES.includes(p.category) && normalizeKey(p.district) === normalizeKey(district.displayName))
+        .sort((a, b) => stageOf(a) - stageOf(b));
+      const infraCount = (cat) => points.filter((p) => p.category === cat && normalizeKey(p.district) === normalizeKey(district.displayName)).length;
+
       const riskCls = district.riskLevel === 'high'
         ? 'bg-bad-soft text-bad border-bad-line'
         : district.riskLevel === 'medium'
@@ -601,16 +404,13 @@
               <div>
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full bg-accent-soft text-accent border border-accent-line">
-                    AquaSmart İlçe &amp; Mahalle Paneli
+                    İlçe paneli
                   </span>
                   <span class="text-[11px] font-bold px-2 py-0.5 rounded-full border ${riskCls}">
                     ${riskLabel}
                   </span>
                 </div>
-                <h3 class="text-xl font-semibold text-ink mt-0.5 flex items-center gap-2">
-                  <span>${esc(district.displayName)} İlçesi</span>
-                  <span class="text-xs font-normal text-ink-3">(${districtNeighs.length} Mahalle Kayıtlı)</span>
-                </h3>
+                <h3 class="text-xl font-semibold text-ink mt-1 leading-tight">${esc(district.displayName)} İlçesi</h3>
               </div>
             </div>
             <button type="button" id="wm-panel-reset" title="Varsayılan ilçeye dön" class="p-1.5 rounded-lg text-ink-3 hover:text-ink hover:bg-muted transition-colors cursor-pointer">
@@ -618,31 +418,23 @@
             </button>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
-            <span class="text-[11px] text-ink-3 font-medium shrink-0 flex items-center gap-1">
-              <i data-lucide="building" class="w-3.5 h-3.5 text-accent"></i>
-              İlçe:
-            </span>
-            <select id="wm-panel-dist-select" aria-label="Panelde gösterilecek ilçe"
-              class="flex-1 bg-muted text-accent font-bold text-xs rounded-lg px-3 py-1.5 border border-line focus:outline-none focus:border-accent-line cursor-pointer">
-              ${districtsData.map((d) => `<option value="${esc(d.key)}" ${d.key === district.key ? 'selected' : ''}>${esc(d.displayName)} (${formatNum(d.population)} Kişi - %${d.lossPercentage} Kayıp)</option>`).join('')}
-            </select>
-          </div>
-
           <div class="flex border-b border-line shrink-0 text-xs font-semibold">
+            <button type="button" data-wm-ptab="reports" class="flex-1 py-2 text-center border-b-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${state.panelTab === 'reports' ? 'border-accent-line text-accent font-bold bg-accent-soft' : 'border-transparent text-ink-3 hover:text-ink'}">
+              <span>İhbarlar (${districtReports.length})</span>
+            </button>
             <button type="button" data-wm-ptab="overview" class="flex-1 py-2 text-center border-b-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${state.panelTab === 'overview' ? 'border-accent-line text-accent font-bold bg-accent-soft' : 'border-transparent text-ink-3 hover:text-ink'}">
-              <i data-lucide="activity" class="w-3.5 h-3.5"></i><span>İlçe Dengesi</span>
+              <span>Su Dengesi</span>
             </button>
             <button type="button" data-wm-ptab="neighborhoods" class="flex-1 py-2 text-center border-b-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${state.panelTab === 'neighborhoods' ? 'border-ok-line text-ok font-bold bg-ok-soft' : 'border-transparent text-ink-3 hover:text-ink'}">
-              <i data-lucide="layers" class="w-3.5 h-3.5"></i><span>Mahalleler (${districtNeighs.length})</span>
+              <span>Mahalleler (${districtNeighs.length})</span>
             </button>
             <button type="button" data-wm-ptab="trend" class="flex-1 py-2 text-center border-b-2 transition-all flex items-center justify-center gap-1.5 cursor-pointer ${state.panelTab === 'trend' ? 'border-info-line text-info font-bold bg-info-soft' : 'border-transparent text-ink-3 hover:text-ink'}">
-              <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Haftalık Trend</span>
+              <span>Haftalık</span>
             </button>
           </div>
 
           <div class="flex-1 overflow-y-auto no-scrollbar space-y-4 pr-1">
-            ${state.panelTab === 'overview' ? `
+            ${state.panelTab === 'reports' ? reportListHtml(districtReports) : state.panelTab === 'overview' ? `
               <div class="space-y-3">
                 <div class="grid grid-cols-2 gap-2.5">
                   <div class="bg-muted p-3 rounded-xl border border-line">
@@ -661,9 +453,9 @@
                     <span class="text-[11px] text-ink-3">Demo verisi + ihbarlar</span>
                   </div>
                   <div class="bg-muted p-3 rounded-xl border border-line">
-                    <span class="text-[11px] text-ink-3 flex items-center gap-1"><i data-lucide="sparkles" class="w-3 h-3 text-ok"></i>Ana Depo &amp; Sondaj</span>
-                    <div class="text-base font-semibold text-ok mt-0.5">%${district.reservoirLevelPercent}${district.wellCount ? ` <span class="text-[11px] font-normal text-ink-3">· ${district.wellCount} kuyu</span>` : ''}</div>
-                    <span class="text-[11px] text-ink-3 truncate block" title="${esc(district.waterSource)}">${esc(district.waterSource)}</span>
+                    <span class="text-[11px] text-ink-3 flex items-center gap-1"><i data-lucide="droplet" class="w-3 h-3 text-ok"></i>Çeşme &amp; Depo</span>
+                    <div class="text-base font-semibold text-ink mt-0.5">${infraCount('fountain')} çeşme · ${infraCount('reservoir')} depo</div>
+                    <span class="text-[11px] text-ink-3">Örnek harita verisi</span>
                   </div>
                 </div>
 
@@ -723,7 +515,7 @@
             ` : state.panelTab === 'neighborhoods' ? `
               <div class="space-y-2.5">
                 <div class="relative">
-                  <input id="wm-panel-nsearch" type="text" value="${esc(state.panelNeighSearch)}" placeholder="${esc(district.displayName)} içinde mahalle ara..."
+                  <input id="wm-panel-nsearch" type="text" aria-label="${esc(district.displayName)} içinde mahalle ara" value="${esc(state.panelNeighSearch)}" placeholder="${esc(district.displayName)} içinde mahalle ara..."
                     class="w-full bg-muted border border-line rounded-lg pl-8 pr-3 py-1.5 text-xs text-ink placeholder-ink-3 focus:outline-none focus:border-accent-line" />
                   <i data-lucide="search" class="w-3.5 h-3.5 text-ink-3 absolute left-2.5 top-2"></i>
                 </div>
@@ -780,8 +572,15 @@
       refreshIcons(el);
 
       document.getElementById('wm-panel-reset')?.addEventListener('click', () => handleSelectDistrict('yunusemre'));
-      document.getElementById('wm-panel-dist-select')?.addEventListener('change', (e) => handleSelectDistrict(e.target.value));
-      document.getElementById('wm-goto-neigh-tab')?.addEventListener('click', () => { state.panelTab = 'neighborhoods'; renderDistrictPanel(); });
+            document.getElementById('wm-goto-neigh-tab')?.addEventListener('click', () => { state.panelTab = 'neighborhoods'; renderDistrictPanel(); });
+
+      el.querySelectorAll('[data-wm-report]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const p = points.find((x) => String(x.id) === row.getAttribute('data-wm-report'));
+          if (!p) return;
+          focusPoint(p);
+        });
+      });
 
       el.querySelectorAll('[data-wm-ptab]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -816,8 +615,8 @@
             data: {
               labels: district.weeklyTrend.map((x) => x.day),
               datasets: [
-                { label: 'Faydalı Tüketim', data: district.weeklyTrend.map((x) => x.consumedM3), backgroundColor: '#06b6d4', hoverBackgroundColor: '#22d3ee', borderRadius: 4 },
-                { label: 'Kaçak / Kayıp', data: district.weeklyTrend.map((x) => x.lossM3), backgroundColor: '#f43f5e', hoverBackgroundColor: '#fb7185', borderRadius: 4 },
+                { label: 'Faydalı Tüketim', data: district.weeklyTrend.map((x) => x.consumedM3), backgroundColor: '#3b7ea6', hoverBackgroundColor: '#2f6a8d', borderRadius: 4 },
+                { label: 'Kaçak / Kayıp', data: district.weeklyTrend.map((x) => x.lossM3), backgroundColor: '#b5594f', hoverBackgroundColor: '#9c483f', borderRadius: 4 },
               ],
             },
             options: getChartOptions({ unit: 'm³' }),
@@ -826,111 +625,205 @@
       }
     }
 
-    // Leaflet harita kurulumu
-    if (mapInstance) {
-      mapInstance.remove();
-      mapInstance = null;
+    // ---- Harita (MapLibre GL) ----
+    const seq = ++renderSeq;
+    // Önce bırakılır, sonra kapatılır: açık kalan kartın "close" olayı kapanan haritaya erişmesin
+    const oldMap = mapInstance;
+    mapInstance = null;
+    oldMap?.remove();
+    const RISK_COLOR = { high: '#f43f5e', medium: '#f59e0b', low: '#10b981' };
+    const BADGE_MAX_ZOOM = 11;
+    const EMPTY = { type: 'FeatureCollection', features: [] };
+    const districtBounds = {};
+    const labelPoints = {};
+    let popup = null;
+    let tooltip = null;
+    let mapReady = false;
+    let pendingView = null;
+    let focusSeq = 0;
+    const PIN_HEIGHT = 64;          // büyütülmüş iğnenin yüksekliği (px)
+    const POINT_FROM_BOTTOM = 100;  // odaklanan noktanın harita altına uzaklığı (px)
+
+    const toLngLat = (c) => [Number(c[1]), Number(c[0])];
+    // Harita yüklenmeden gelen istekler saklanır, yükleme bitince uygulanır
+    function moveMap(fn) {
+      if (mapReady) fn(mapInstance);
+      else pendingView = fn;
     }
-
-    const startCenter = focusedCoords || districtMap[normalizeKey(state.selectedDistrictKey)]?.center || [38.632, 27.382];
-    const startZoom = focusedCoords ? 14.5 : 12;
-
-    mapInstance = L.map('wm-leaflet-map', {
-      center: startCenter,
-      zoom: startZoom,
-      minZoom: 9,
-      maxZoom: 17,
-      maxBounds: MANISA_BOUNDS,
-      maxBoundsViscosity: 1.0,
-      scrollWheelZoom: true,
-    });
-
-    requestAnimationFrame(() => { mapInstance?.invalidateSize(); });
-    setTimeout(() => { mapInstance?.invalidateSize(); }, 250);
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>',
-    }).addTo(mapInstance);
-
-    const districtLayerGroup = L.layerGroup().addTo(mapInstance);
-    const neighLayerGroup = L.layerGroup().addTo(mapInstance);
-    const maskLayerGroup = L.layerGroup().addTo(mapInstance);
-    const badgeLayerGroup = L.layerGroup().addTo(mapInstance);
-    const markersLayerGroup = L.layerGroup().addTo(mapInstance);
-
-    function getDistrictStyle(feature) {
-      const rawKey = normalizeKey(feature?.properties?.key || feature?.properties?.name || '');
-      const dInfo = districtMap[rawKey];
-      const isSelected = normalizeKey(state.selectedDistrictKey) === rawKey || (dInfo && dInfo.key === state.selectedDistrictKey);
-      const isHovered = state.hoveredDistrictKey === rawKey;
-
-      if (state.showDmaPressureLayer && dInfo) {
-        const c = dInfo.riskLevel === 'high' ? '#f43f5e' : dInfo.riskLevel === 'medium' ? '#f59e0b' : '#10b981';
-        return { fillColor: c, weight: isSelected ? 3.5 : 2, opacity: 1, color: isSelected ? '#ffffff' : c, dashArray: '', fillOpacity: 0.32 };
-      }
-      if (isSelected) {
-        return { fillColor: '#00e5ff', weight: 3.5, opacity: 1, color: '#67e8f9', dashArray: '', fillOpacity: 0.14 };
-      }
-      if (isHovered) {
-        return { fillColor: '#38bdf8', weight: 2.4, opacity: 1, color: '#7dd3fc', dashArray: '', fillOpacity: 0.08 };
-      }
-      return { fillColor: '#0369a1', weight: 1.5, opacity: 0.8, color: '#0284c7', dashArray: '3, 4', fillOpacity: 0.03 };
-    }
-
-    function getNeighborhoodStyle(feature) {
-      const p = feature?.properties || {};
-      const demo = neighMap[normalizeKey(p.name)];
-      const merged = demo ? { ...p, ...demo } : p;
-      const neighDistKey = normalizeKey(merged.districtKey || merged.district || '');
-      const curDist = districtMap[normalizeKey(state.selectedDistrictKey)];
-      const isCurrentDistrict = curDist && (neighDistKey === normalizeKey(curDist.key) || neighDistKey === normalizeKey(curDist.displayName));
-      const isSelectedNeigh = state.selectedNeighborhoodInfo && (state.selectedNeighborhoodInfo.id === merged.id || normalizeKey(state.selectedNeighborhoodInfo.name) === normalizeKey(merged.name));
-      const isHovered = state.hoveredNeighborhoodName && normalizeKey(state.hoveredNeighborhoodName) === normalizeKey(merged.name);
-      const isHighRisk = merged.riskLevel === 'high' || (merged.activeLeaks ?? 0) > 0;
-
-      if (isSelectedNeigh) {
-        return { fillColor: isHighRisk ? '#f43f5e' : '#06b6d4', weight: 3.5, opacity: 1, color: '#ffffff', dashArray: '', fillOpacity: 0.40 };
-      }
-      if (isHovered) {
-        return { fillColor: isHighRisk ? '#f43f5e' : '#38bdf8', weight: 2.5, opacity: 1, color: '#38bdf8', dashArray: '', fillOpacity: 0.30 };
-      }
-      if (state.showDmaPressureLayer && isCurrentDistrict) {
-        if (!merged.riskLevel) return { fillColor: '#64748b', weight: 1, opacity: 0.65, color: '#94a3b8', fillOpacity: 0.08 };
-        if (merged.riskLevel === 'high') return { fillColor: '#f43f5e', weight: 2.5, opacity: 1, color: '#fda4af', dashArray: '', fillOpacity: 0.50 };
-        if (merged.riskLevel === 'medium') return { fillColor: '#f59e0b', weight: 2.0, opacity: 0.9, color: '#fcd34d', dashArray: '', fillOpacity: 0.38 };
-        return { fillColor: '#10b981', weight: 1.8, opacity: 0.9, color: '#6ee7b7', dashArray: '', fillOpacity: 0.35 };
-      }
-      if (isCurrentDistrict) {
-        return { fillColor: isHighRisk ? '#f43f5e' : '#0284c7', weight: 1.8, opacity: 0.9, color: isHighRisk ? '#fb7185' : '#38bdf8', dashArray: '', fillOpacity: isHighRisk ? 0.20 : 0.12 };
-      }
-      return { fillColor: '#0284c7', weight: 0.8, opacity: 0.3, color: '#0284c7', dashArray: '2, 3', fillOpacity: 0.02 };
-    }
-
-    function renderDistrictBadges() {
-      badgeLayerGroup.clearLayers();
-      if (!mapInstance || !state.showDistrictBadges || mapInstance.getZoom() >= 12.0) return;
-      districtsData.forEach((d) => {
-        const m = L.marker(d.center, {
-          icon: createDistrictBadgeIcon(d.displayName, d.population, d.key === state.selectedDistrictKey),
-        });
-        m.on('click', () => handleSelectDistrict(d.key));
-        m.addTo(badgeLayerGroup);
+    const goTo = (coords, zoom) => moveMap((m) => m.flyTo({ center: toLngLat(coords), zoom, duration: 900 }));
+    const fitProvince = () => moveMap((m) => m.fitBounds(MANISA_EXTENT, { padding: 20, duration: 900 }));
+    function fitDistrict(key) {
+      moveMap((m) => {
+        if (districtBounds[key]) m.fitBounds(districtBounds[key], { padding: 30, maxZoom: 12.5, duration: 900 });
+        else if (districtMap[normalizeKey(key)]?.center) m.flyTo({ center: toLngLat(districtMap[normalizeKey(key)].center), zoom: 11 });
       });
     }
 
-    function syncNeighborhoodZoomVisibility() {
-      if (!mapInstance) return;
-      if (mapInstance.hasLayer(neighLayerGroup)) mapInstance.removeLayer(neighLayerGroup);
-      renderDistrictBadges();
+    // Üzerine gelinen veya kartı açık olan işaret büyütülür
+    function setActivePoint(p) {
+      mapInstance?.getSource('active')?.setData(!p ? EMPTY : {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: toLngLat(p.coordinates) },
+        properties: { icon: `wm-${iconKey(p)}`, pin: isReport(p.category) },
+      });
     }
 
-    mapInstance.on('zoomend', syncNeighborhoodZoomVisibility);
+    function pointCollection(cats) {
+      return {
+        type: 'FeatureCollection',
+        features: points
+          .filter((p) => cats(p.category) && (state.selectedCategory === 'all' || p.category === state.selectedCategory))
+          .map((p) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: toLngLat(p.coordinates) },
+            properties: { id: String(p.id), icon: `wm-${iconKey(p)}` },
+          })),
+      };
+    }
+    const isReport = (c) => REPORT_CATEGORIES.includes(c);
 
-    function handleSelectDistrict(districtKey) {
+    function drawMarkers() {
+      if (!mapReady) return;
+      popup?.remove();
+      mapInstance.getSource('reports').setData(pointCollection(isReport));
+      mapInstance.getSource('infra').setData(pointCollection((c) => !isReport(c)));
+    }
+
+    // Etiketi ilçe sınırı içinde, işaretlerden ve diğer etiketlerden en uzak boş noktaya koyar
+    function placeDistrictLabels(features) {
+      const inside = ([x, y], ring) => {
+        let hit = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [ax, ay] = ring[i];
+          const [bx, by] = ring[j];
+          if ((ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) hit = !hit;
+        }
+        return hit;
+      };
+      // Etiket yatay olduğu için yandaki komşuya dikeydekinden daha çok yer bırakılır
+      const dist = (a, b) => Math.hypot((a[0] - b[0]) / 2.2, a[1] - b[1]);
+      // İğnenin gövdesi, gösterdiği noktanın üstünde kalır
+      const taken = points.map((p) => {
+        const [x, y] = toLngLat(p.coordinates);
+        return [x, y + (isReport(p.category) ? 0.05 : 0)];
+      });
+      const GRID = 24;
+      features
+        .map((f) => ({ key: f.properties.k, ring: f.geometry.coordinates[0], b: districtBounds[f.properties.k] }))
+        .sort((a, b) => (a.b.getEast() - a.b.getWest()) - (b.b.getEast() - b.b.getWest()))
+        .forEach(({ key, ring, b }) => {
+          let best = null;
+          let bestScore = -1;
+          for (let i = 1; i < GRID; i++) {
+            for (let j = 1; j < GRID; j++) {
+              const pt = [
+                b.getWest() + ((b.getEast() - b.getWest()) * i) / GRID,
+                b.getSouth() + ((b.getNorth() - b.getSouth()) * j) / GRID,
+              ];
+              if (!inside(pt, ring)) continue;
+              const edge = Math.min(...ring.map((c) => dist(pt, c)));
+              // Yeterince boşluk varsa ilçenin ortasına yakın olan seçilir
+              const score = Math.min(0.17, edge * 2.5, ...taken.map((t) => dist(pt, t))) + edge * 0.3;
+              if (score > bestScore) { bestScore = score; best = pt; }
+            }
+          }
+          if (best) { labelPoints[key] = best; taken.push(best); }
+        });
+    }
+
+    // Seçili ilçenin etiketi önceliklidir
+    function drawDistrictBadges() {
+      mapInstance.setLayoutProperty('district-badge', 'visibility', state.showDistrictBadges ? 'visible' : 'none');
+      mapInstance.getSource('district-badges').setData({
+        type: 'FeatureCollection',
+        features: districtsData.filter((d) => d.center).map((d) => {
+          const pop = d.population >= 1000 ? `${(d.population / 1000).toFixed(0)}K` : String(d.population);
+          return {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: labelPoints[d.key] || toLngLat(d.center) },
+            properties: { k: d.key, name: d.displayName, pop, sel: d.key === state.selectedDistrictKey },
+          };
+        }),
+      });
+    }
+
+    function refreshDistrictStyle() {
+      if (!mapReady || !mapInstance.getLayer('district-fill')) return;
+      const isSel = ['==', ['get', 'k'], state.selectedDistrictKey];
+      const hover = ['boolean', ['feature-state', 'hover'], false];
+      const risk = state.showDmaPressureLayer;
+      mapInstance.setPaintProperty('district-fill', 'fill-color', risk
+        ? ['match', ['get', 'risk'], 'high', RISK_COLOR.high, 'medium', RISK_COLOR.medium, RISK_COLOR.low]
+        : ['case', isSel, '#00e5ff', '#38bdf8']);
+      mapInstance.setPaintProperty('district-fill', 'fill-opacity', risk
+        ? ['case', hover, 0.42, 0.32]
+        // Yakınlaştıkça dolgu kaybolur, sokaklar net kalır
+        : ['interpolate', ['linear'], ['zoom'], 10, ['case', isSel, 0.14, hover, 0.1, 0.02], 13, 0]);
+      mapInstance.setFilter('district-line', ['!=', ['get', 'k'], state.selectedDistrictKey]);
+      mapInstance.setFilter('district-selected', isSel);
+      ['district-fill', 'district-line', 'district-selected'].forEach((id) => mapInstance.setLayoutProperty(id, 'visibility', state.showDistrictsLayer ? 'visible' : 'none'));
+      drawDistrictBadges();
+    }
+
+    function openPointPopup(p) {
+      popup?.remove();
+      tooltip?.remove();
+      popup = new maplibregl.Popup({ maxWidth: '310px', anchor: 'bottom', offset: isReport(p.category) ? PIN_HEIGHT : 24, focusAfterOpen: false })
+        .setLngLat(toLngLat(p.coordinates))
+        .setHTML(buildPopupHtml(p, isMuni))
+        .addTo(mapInstance);
+      setActivePoint(p);
+      popup.on('close', () => setActivePoint(null));
+      // Kart, iğnenin üstünde kalan boşluğa sığar; uzun içerik kartın içinde kayar
+      const room = mapInstance.getContainer().clientHeight - POINT_FROM_BOTTOM - PIN_HEIGHT - 24;
+      popup.getElement().querySelector('.maplibregl-popup-content').style.maxHeight = `${Math.min(room, 480)}px`;
+      document.getElementById(`popup-stages-btn-${p.id}`)?.addEventListener('click', () => openLeakStageModal(p));
+      document.getElementById(`popup-admin-btn-${p.id}`)?.addEventListener('click', () => onOpenAdminReport?.(p.id));
+      if (p.hasPhoto && String(p.id).startsWith('leak-')) {
+        apiFetch(`/leak-reports/${encodeURIComponent(p.id)}/photos`)
+          .then((res) => {
+            const photos = res.photos || res.data || [];
+            const phBox = document.getElementById(`popup-photos-${p.id}`);
+            if (phBox && photos.length) {
+              phBox.classList.remove('hidden');
+              phBox.innerHTML = photos.map((ph) =>
+                `<a href="${esc(ph.dataUrl)}" target="_blank" rel="noreferrer"><img src="${esc(ph.dataUrl)}" alt="${esc(ph.name)}" class="w-full h-14 object-cover rounded-md border border-line" /></a>`
+              ).join('');
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    function focusPoint(p) {
+      if (state.selectedCategory !== 'all' && state.selectedCategory !== p.category) {
+        state.selectedCategory = 'all';
+        renderCategoryButtons();
+        drawMarkers();
+      }
+      document.getElementById('wm-map-frame')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      moveMap((m) => {
+        popup?.remove();
+        tooltip?.remove();
+        m.stop();
+        const request = ++focusSeq;
+        setActivePoint(p);
+        // Kart yakınlaşma bitince açılır; bu sırada başka işarete basıldıysa eskisi açılmaz
+        m.once('moveend', () => { if (request === focusSeq && m === mapInstance) openPointPopup(p); });
+        m.flyTo({
+          center: toLngLat(p.coordinates),
+          zoom: Math.max(m.getZoom(), 15),
+          offset: [0, m.getContainer().clientHeight / 2 - POINT_FROM_BOTTOM],
+          duration: 1000,
+        });
+      });
+    }
+
+    function selectDistrict(districtKey) {
       state.searchFeedback = '';
       updateFeedback();
       const d = districtMap[normalizeKey(districtKey)];
-      if (!d) return;
+      if (!d) return null;
       state.selectedDistrictKey = d.key;
       state.selectedNeighborhoodInfo = null;
       const selEl = document.getElementById('wm-toolbar-district');
@@ -938,284 +831,354 @@
       updateStatusBadge();
       renderSelectedNeighborhoodCard();
       renderDistrictPanel();
-      districtsGeoRef?.setStyle(getDistrictStyle);
-      neighGeoRef?.setStyle(getNeighborhoodStyle);
-      renderDistrictBadges();
-      if (d.center && mapInstance) {
-        mapInstance.setView(d.center, 12.5);
-      }
+      refreshDistrictStyle();
+      return d;
+    }
+
+    function handleSelectDistrict(districtKey) {
+      const d = selectDistrict(districtKey);
+      if (d) fitDistrict(d.key);
     }
 
     function handleSelectNeighborhood(nInfo) {
-      state.searchFeedback = '';
-      updateFeedback();
+      selectDistrict(nInfo.district || state.selectedDistrictKey);
       state.selectedNeighborhoodInfo = nInfo;
-      const d = districtMap[normalizeKey(nInfo.district || '')];
-      if (d) {
-        state.selectedDistrictKey = d.key;
-        const selEl = document.getElementById('wm-toolbar-district');
-        if (selEl) selEl.value = d.key;
-      }
-      updateStatusBadge();
       renderSelectedNeighborhoodCard();
       renderDistrictPanel();
-      districtsGeoRef?.setStyle(getDistrictStyle);
-      neighGeoRef?.setStyle(getNeighborhoodStyle);
       const coords = nInfo.coordinates || nInfo.center;
-      if (coords && mapInstance) {
-        mapInstance.setView(coords, 14.5);
-      }
+      if (coords) goTo(coords, 13.7);
     }
 
-    loadGeoLayers().then(({ mask, districts, neighborhoods: neighGeo }) => {
-      if (!mapInstance) return;
+    function setPickMode(on) {
+      state.pickReportPointMode = on;
+      const btn = document.getElementById('wm-btn-pick-leak');
+      btn?.setAttribute('aria-pressed', String(on));
+      if (mapInstance) mapInstance.getCanvas().style.cursor = on ? 'crosshair' : '';
+      state.searchFeedback = on ? 'Kaçak bildirmek istediğiniz yere haritada tıklayın.' : '';
+      updateFeedback();
+    }
 
-      if (districts) {
-        districtsGeoRef = L.geoJSON(districts, {
-          style: getDistrictStyle,
-          onEachFeature: (feature, layer) => {
-            const rawKey = normalizeKey(feature.properties?.key || feature.properties?.name || '');
-            const dInfo = districtMap[rawKey];
-            const dispName = dInfo?.displayName || feature.properties?.displayName || feature.properties?.name || 'Manisa İlçesi';
-            layer.bindTooltip(districtTooltipHtml(dInfo, dispName), {
-              sticky: true,
-              direction: 'auto',
-              className: 'leaflet-district-tooltip',
-            });
-            layer.on({
-              mouseover: () => { state.hoveredDistrictKey = rawKey; districtsGeoRef?.setStyle(getDistrictStyle); },
-              mouseout: () => { state.hoveredDistrictKey = null; districtsGeoRef?.setStyle(getDistrictStyle); },
-              click: (e) => {
-                if (dInfo) handleSelectDistrict(dInfo.key);
-                mapInstance.fitBounds(e.target.getBounds(), { padding: [35, 35], maxZoom: 12.8 });
-              },
-            });
-          },
-        }).addTo(districtLayerGroup);
+    const PIN_SIZE = (k) => ['interpolate', ['linear'], ['zoom'], 7, 0.72 * k, 12, k];
+    const PLATE_SIZE = (k) => ['interpolate', ['linear'], ['zoom'], 7, 0.6 * k, 11, 0.92 * k];
+    // İğnenin ucu görselin altındaki gölgeden 5 px yukarıdadır
+    const PIN_LAYOUT = { 'icon-image': ['get', 'icon'], 'icon-anchor': 'bottom', 'icon-offset': [0, 5], 'icon-allow-overlap': true, 'icon-padding': 0 };
+
+    function addPointLayers(map) {
+      map.addSource('infra', { type: 'geojson', data: EMPTY });
+      map.addLayer({
+        id: 'infra-point', type: 'symbol', source: 'infra',
+        layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-size': PLATE_SIZE(1) },
+      });
+      map.addSource('reports', { type: 'geojson', data: EMPTY, cluster: true, clusterRadius: 46, clusterMaxZoom: 12, clusterProperties });
+      map.addLayer({
+        id: 'reports-cluster', type: 'symbol', source: 'reports', filter: ['has', 'point_count'],
+        layout: { 'icon-image': clusterIcon, 'icon-allow-overlap': true, 'icon-padding': 0, 'icon-size': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 10, 1] },
+      });
+      map.addLayer({
+        id: 'reports-point', type: 'symbol', source: 'reports', filter: ['!', ['has', 'point_count']],
+        layout: { ...PIN_LAYOUT, 'icon-size': PIN_SIZE(1) },
+      });
+      map.addSource('active', { type: 'geojson', data: EMPTY });
+      map.addLayer({
+        id: 'active-pin', type: 'symbol', source: 'active', filter: ['==', ['get', 'pin'], true],
+        layout: { ...PIN_LAYOUT, 'icon-size': PIN_SIZE(1.18), 'icon-ignore-placement': true },
+      });
+      map.addLayer({
+        id: 'active-plate', type: 'symbol', source: 'active', filter: ['==', ['get', 'pin'], false],
+        layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': PLATE_SIZE(1.18) },
+      });
+    }
+
+    function showGeoMessage(title = '', msg = '') {
+      const box = document.getElementById('wm-geo-msg');
+      if (!box) return;
+      box.classList.toggle('hidden', !title);
+      box.innerHTML = title ? `
+        <strong class="block">${esc(title)}</strong>
+        <span class="block text-xs mt-0.5">${esc(msg)}</span>
+        <button type="button" class="tap text-xs font-semibold underline underline-offset-2 cursor-pointer">Kapat</button>` : '';
+      box.querySelector('button')?.addEventListener('click', () => showGeoMessage());
+    }
+
+    /** "Konumumu göster" düğmesi. MapLibre'nin hazır denetimi il sınırını bilmediği için konum gösterilmeden önce burada denetlenir. */
+    function locateControl() {
+      const MAX_ACCURACY = 5000; // metre; daha kaba sonuç internet bağlantısından tahmindir
+      const el = document.createElement('div');
+      let map = null;
+      let marker = null;
+      const clear = () => {
+        marker?.remove();
+        marker = null;
+        if (map?.getLayer('my-accuracy')) { map.removeLayer('my-accuracy'); map.removeSource('my-accuracy'); }
+      };
+      const show = ({ latitude: lat, longitude: lng, accuracy }) => {
+        const dot = document.createElement('div');
+        dot.className = 'maplibregl-user-location-dot';
+        marker = new maplibregl.Marker({ element: dot }).setLngLat([lng, lat]).addTo(map);
+        const dLat = accuracy / 111320;
+        const dLng = dLat / Math.cos(lat * Math.PI / 180);
+        const ring = Array.from({ length: 65 }, (_, i) => {
+          const a = (i / 64) * 2 * Math.PI;
+          return [lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)];
+        });
+        map.addSource('my-accuracy', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } } });
+        map.addLayer({ id: 'my-accuracy', type: 'fill', source: 'my-accuracy', paint: { 'fill-color': '#1da1f2', 'fill-opacity': 0.18 } });
+        map.fitBounds([[lng - dLng, lat - dLat], [lng + dLng, lat + dLat]], { maxZoom: 15, padding: 20, duration: 900 });
+      };
+      const locate = (btn) => {
+        showGeoMessage();
+        if (!navigator.geolocation || !window.isSecureContext) {
+          showGeoMessage('Konum alınamıyor', 'Konum yalnızca HTTPS veya localhost üzerinden alınabilir. İlçe veya mahalle arayarak devam edebilirsiniz.');
+          return;
+        }
+        const done = () => { btn.disabled = false; btn.classList.remove('maplibregl-ctrl-geolocate-waiting'); };
+        btn.disabled = true;
+        btn.classList.add('maplibregl-ctrl-geolocate-waiting');
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const km = await window.SuyumBasemap.kmOutsideManisa(latitude, longitude);
+          if (!el.isConnected) return; // harita bu sırada kapatıldı
+          done();
+          clear();
+          if (km === null) {
+            showGeoMessage('Konumunuz gösterilemedi', 'İl sınırı yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.');
+          } else if (km > 0) {
+            showGeoMessage('Konumunuz Manisa dışında', 'Harita yalnızca Manisa ilini kapsıyor. Manisa\'daysanız cihazınız konumu yanlış tahmin etmiş olabilir; ilçe veya mahalle arayarak devam edebilirsiniz.');
+          } else if (accuracy > MAX_ACCURACY) {
+            showGeoMessage('Konumunuz net alınamadı', `Cihazınız konumu yaklaşık ${Math.round(accuracy / 1000)} km hata payıyla tahmin etti. Telefonda GPS açıkken deneyin veya ilçe, mahalle arayın.`);
+          } else {
+            show(pos.coords);
+          }
+        }, (e) => {
+          done();
+          showGeoMessage('Konum alınamadı', e.code === 1
+            ? 'Konum izni verilmedi. Adres çubuğundaki kilit simgesinden izin verebilirsiniz.'
+            : 'İlçe veya mahalle arayarak devam edebilirsiniz.');
+        }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+      };
+      return {
+        onAdd(m) {
+          map = m;
+          el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+          el.innerHTML = '<button type="button" class="maplibregl-ctrl-geolocate" title="Konumumu göster" aria-label="Konumumu göster"><span class="maplibregl-ctrl-icon" aria-hidden="true"></span></button>';
+          const btn = el.firstElementChild;
+          btn.addEventListener('click', () => moveMap(() => locate(btn)));
+          return el;
+        },
+        onRemove() { el.remove(); map = null; },
+      };
+    }
+
+    async function initMap() {
+      const mapEl = document.getElementById('wm-map');
+      const [geo, map] = await Promise.all([
+        loadGeoLayers(),
+        window.SuyumBasemap.createMap(mapEl, {
+          center: toLngLat(focusedCoords || districtMap[normalizeKey(state.selectedDistrictKey)]?.center || [38.632, 27.382]),
+          zoom: focusedCoords ? 13.7 : 10.5,
+          minZoom: 7,
+          maxZoom: 18,
+          maxBounds: MAX_BOUNDS,
+        }),
+      ]);
+      if (!map) return;
+      // Bu sırada harita yeniden çizildiyse (tema/sekme değişimi) eskisini bırak
+      if (seq !== renderSeq || !mapEl.isConnected) { map.remove(); return; }
+      mapInstance = map;
+
+      map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+      map.addControl(locateControl(), 'top-right');
+      map.addControl(new maplibregl.FullscreenControl({ container: document.getElementById('wm-map-frame') }), 'top-right');
+
+      await Promise.all([map.styleReady, window.SuyumMapIcons.addTo(map, getTheme())]);
+      if (seq !== renderSeq) return;
+
+      if (geo.districts) {
+        const data = {
+          type: 'FeatureCollection',
+          features: geo.districts.features.map((f, i) => {
+            const d = districtMap[normalizeKey(f.properties?.key || f.properties?.name || '')];
+            const k = d?.key || f.properties?.key || '';
+            const b = new maplibregl.LngLatBounds();
+            (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)
+              .forEach((poly) => poly[0].forEach((c) => b.extend(c)));
+            districtBounds[k] = b;
+            return { ...f, id: i, properties: { k, risk: d?.riskLevel || 'low' } };
+          }),
+        };
+        placeDistrictLabels(data.features);
+        map.addSource('districts', { type: 'geojson', data });
+        map.addLayer({ id: 'district-fill', type: 'fill', source: 'districts', paint: {} });
+        map.addLayer({ id: 'district-line', type: 'line', source: 'districts', paint: { 'line-color': '#0284c7', 'line-width': 1.5, 'line-opacity': 0.8, 'line-dasharray': [2, 2.5] } });
+        map.addLayer({ id: 'district-selected', type: 'line', source: 'districts', layout: { 'line-join': 'round' }, paint: { 'line-color': '#0ea5e9', 'line-width': 3.5 } });
+      }
+      if (geo.mask) {
+        map.addSource('mask', { type: 'geojson', data: geo.mask });
+        map.addLayer({ id: 'mask', type: 'fill', source: 'mask', paint: { 'fill-color': '#050b14', 'fill-opacity': 0.88 } });
+        map.addLayer({ id: 'mask-line', type: 'line', source: 'mask', paint: { 'line-color': '#0d5bab', 'line-width': 2.5 } });
+      }
+      // İl görünümünde ilçe etiketleri altlıktaki yer adlarıyla üst üste binmesin
+      map.getStyle().layers
+        .filter((l) => ['place', 'place_labels', 'boundary_labels'].includes(l['source-layer']) && (l.minzoom || 0) < BADGE_MAX_ZOOM)
+        .forEach((l) => {
+          if ((l.maxzoom || 24) <= BADGE_MAX_ZOOM) map.setLayoutProperty(l.id, 'visibility', 'none');
+          else map.setLayerZoomRange(l.id, BADGE_MAX_ZOOM, l.maxzoom || 24);
+        });
+      // Katman sırası: etiketler altta, simgeler ortada, ihbarlar her zaman en üstte
+      const dark = getTheme() === 'dark';
+      map.addSource('district-badges', { type: 'geojson', data: EMPTY });
+      map.addLayer({
+        id: 'district-badge', type: 'symbol', source: 'district-badges', maxzoom: BADGE_MAX_ZOOM,
+        layout: {
+          'text-field': ['step', ['zoom'],
+            ['format', ['get', 'name'], {}], 8.5,
+            ['format', ['get', 'name'], {}, ['concat', '   ', ['get', 'pop']], { 'font-scale': 0.82, 'text-color': ['case', ['get', 'sel'], '#d5e8fb', dark ? '#8fa6bd' : '#607587'] }]],
+          'text-font': [map.boldFont],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 9, 13],
+          'text-max-width': 20,
+          'icon-image': ['case', ['get', 'sel'], 'wm-label-selected', 'wm-label'],
+          'icon-text-fit': 'both',
+          'symbol-sort-key': ['case', ['get', 'sel'], 0, 1],
+          'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'],
+          'text-radial-offset': 0.3,
+          'icon-padding': 0,
+          'text-padding': 0,
+        },
+        paint: { 'text-color': ['case', ['get', 'sel'], '#ffffff', dark ? '#e3ecf5' : '#22384c'] },
+      });
+      addPointLayers(map);
+
+      mapReady = true;
+      refreshDistrictStyle();
+      drawMarkers();
+      if (pendingView) pendingView(map);
+      else if (!focusedCoords && districtBounds[state.selectedDistrictKey]) {
+        map.fitBounds(districtBounds[state.selectedDistrictKey], { padding: 30, maxZoom: 12.5, duration: 0 });
       }
 
-      if (mask) {
-        L.geoJSON(mask, {
-          interactive: false,
-          style: {
-            fillColor: '#050b14',
-            fillOpacity: 0.88,
-            weight: 2.5,
-            color: '#0d5bab',
-            opacity: 1,
-          },
-        }).addTo(maskLayerGroup);
-      }
+      const HIT_LAYERS = ['reports-point', 'reports-cluster', 'infra-point', 'district-badge'];
+      const hit = (pt) => map.queryRenderedFeatures(pt, { layers: HIT_LAYERS })[0];
 
-      syncNeighborhoodZoomVisibility();
-    });
+      map.on('click', async (ev) => {
+        if (state.pickReportPointMode) {
+          const km = await window.SuyumBasemap.kmOutsideManisa(ev.lngLat.lat, ev.lngLat.lng);
+          if (km) {
+            state.searchFeedback = 'Seçtiğiniz nokta Manisa sınırları dışında. Lütfen il sınırları içinde bir yere tıklayın.';
+            updateFeedback();
+            return;
+          }
+          setPickMode(false);
+          onOpenReport?.([ev.lngLat.lat, ev.lngLat.lng]);
+          return;
+        }
+        const f = hit(ev.point);
+        if (f?.properties.cluster) {
+          const zoom = await map.getSource(f.source).getClusterExpansionZoom(f.properties.cluster_id);
+          map.easeTo({ center: f.geometry.coordinates, zoom: zoom + 0.3, duration: 600 });
+          return;
+        }
+        if (f?.layer.id === 'district-badge') { handleSelectDistrict(f.properties.k); return; }
+        if (f) {
+          const p = points.find((x) => String(x.id) === f.properties.id);
+          if (p) focusPoint(p);
+          return;
+        }
+        // Yakınken ilçe seçimi yalnızca paneli günceller; harita kullanıcının elinden kaymaz
+        const d = map.getLayer('district-fill') && map.queryRenderedFeatures(ev.point, { layers: ['district-fill'] })[0];
+        if (!d || d.properties.k === state.selectedDistrictKey) return;
+        if (map.getZoom() < 9.5) handleSelectDistrict(d.properties.k);
+        else selectDistrict(d.properties.k);
+      });
+
+      let hovered = null;
+      let hoveredPoint = null;
+      const setHover = (id) => {
+        if (id === hovered) return;
+        if (hovered !== null) map.setFeatureState({ source: 'districts', id: hovered }, { hover: false });
+        if (id !== null) map.setFeatureState({ source: 'districts', id }, { hover: true });
+        hovered = id;
+      };
+      const canHover = window.matchMedia('(hover: hover)').matches;
+      tooltip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, className: 'wm-tooltip', offset: 16 });
+      map.on('mousemove', (ev) => {
+        const onPoint = hit(ev.point);
+        if (!state.pickReportPointMode) map.getCanvas().style.cursor = onPoint ? 'pointer' : '';
+        const overId = onPoint?.properties.id || null;
+        if (overId !== hoveredPoint && !popup?.isOpen()) {
+          hoveredPoint = overId;
+          setActivePoint(points.find((x) => String(x.id) === overId));
+        }
+        if (!geo.districts) return;
+        const f = map.queryRenderedFeatures(ev.point, { layers: ['district-fill'] })[0];
+        setHover(f?.id ?? null);
+        const d = f && districtMap[normalizeKey(f.properties.k)];
+        const busy = onPoint || popup?.isOpen() || state.pickReportPointMode;
+        // Sokak seviyesinde ilçe özeti haritayı kapatmasın
+        if (!d || busy || !canHover || map.getZoom() >= BADGE_MAX_ZOOM + 1) { tooltip.remove(); return; }
+        tooltip.setLngLat(ev.lngLat).setHTML(districtTooltipHtml(d));
+        if (!tooltip.isOpen()) tooltip.addTo(map);
+      });
+      map.on('mouseout', () => { tooltip.remove(); if (geo.districts) setHover(null); });
+    }
 
     function openLeakStageModal(p) {
-      const mRoot = document.getElementById('wm-leak-stage-modal-root');
-      if (!mRoot) return;
-      const curStage = p.stage || (p.status === 'fixed' ? 4 : 1);
-      let viewedStage = curStage;
+      const mRoot = window.SuyumApi.modalRoot('wm-leak-stage-modal-root');
+      const current = stageOf(p);
+      let viewed = current;
+      const close = () => { mRoot.innerHTML = ''; };
 
-      function drawModal() {
-        const info = LEAK_STAGES[Math.min(3, Math.max(0, viewedStage - 1))];
-        const progressPct = ((curStage - 1) / 3) * 100;
-        const isDone = viewedStage < curStage || (curStage === 4 && viewedStage === 4);
-        const isActive = viewedStage === curStage && curStage < 4;
-        const history = Array.isArray(p.stageHistory) ? p.stageHistory : [];
-
+      function drawModal(first) {
+        const scroll = mRoot.querySelector('[data-scroll]')?.scrollTop || 0;
         mRoot.innerHTML = `
-          <div class="fixed inset-0 z-[2000] flex items-center justify-center bg-black/65 backdrop-blur-md p-4 overflow-y-auto" id="wm-lsm-backdrop">
-            <div class="w-full max-w-xl rounded-3xl border border-line bg-surface p-6 shadow-2xl space-y-5 animate-fade-in my-6">
-              <!-- Üst Başlık -->
-              <div class="flex items-start justify-between gap-3">
-                <div class="space-y-1.5">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold ${curStage === 4 ? 'bg-ok-soft text-ok border border-ok-line' : 'bg-accent-soft text-accent border border-accent-line'}">
-                      <span class="w-1.5 h-1.5 rounded-full ${curStage === 4 ? 'bg-ok-solid' : 'bg-accent-solid animate-pulse'}"></span>
-                      ${curStage === 4 ? 'Çözüldü (4/4)' : `Aktif Aşama: ${curStage}/4`}
-                    </span>
-                    <span class="px-3 py-1 rounded-full text-[11px] font-medium bg-surface-2 text-ink-2 border border-line">
-                      ${esc(p.district)} · ${esc(p.neighborhood)}
-                    </span>
-                    ${p.reportDate ? `<span class="text-[11px] text-ink-3">${esc(p.reportDate)}</span>` : ''}
+          <div class="fixed inset-0 z-[2000] flex items-center justify-center bg-black/65 backdrop-blur-md p-3 sm:p-4" id="wm-lsm-backdrop">
+            <div class="stg-modal ${first ? 'animate-fade-in' : ''}">
+              <header class="stg-head stg-c${current}">
+                <div class="min-w-0 space-y-1.5">
+                  <span class="stg-badge">Aşama ${current}/4 · ${esc(Stages.get(current).title)}</span>
+                  <h3 class="text-xl font-extrabold text-ink leading-snug">${esc(p.title)}</h3>
+                  <p class="text-xs text-ink-2">${esc([p.district, p.neighborhood].filter(Boolean).join(' · '))}</p>
+                </div>
+                <button type="button" id="wm-lsm-close" aria-label="Kapat" class="tap tap-icon rounded-full border border-line bg-surface text-ink-3 hover:text-ink cursor-pointer shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+              </header>
+              <div data-scroll class="stg-body">
+                <aside class="stg-side">
+                  ${Stages.track(p, { selected: viewed, attr: 'wm-stage-bubble', rail: true })}
+                  ${Stages.facts(p)}
+                </aside>
+                <div class="stg-main stg-c${viewed}">
+                  ${p.isSample ? SAMPLE_NOTE : ''}
+                  <div class="space-y-4" aria-live="polite">
+                    ${Stages.hero(p, viewed)}
+                    ${viewed === current && p.stageNote ? `<div class="stg-quote"><small>Ekibin notu</small>${esc(p.stageNote)}</div>` : ''}
+                    ${Stages.stepList(p, viewed)}
+                    ${Stages.guidance(p, viewed)}
                   </div>
-                  <h3 class="font-display text-lg font-semibold text-ink">${esc(p.title)}</h3>
-                </div>
-                <button type="button" id="wm-lsm-close" class="w-9 h-9 rounded-full border border-line bg-surface-2 text-ink-3 hover:text-ink flex items-center justify-center cursor-pointer shrink-0">
-                  <i data-lucide="x" class="w-4 h-4"></i>
-                </button>
-              </div>
-
-              <!-- Bildirim Özeti -->
-              <div class="rounded-2xl border border-line bg-surface-2 px-4 py-3 text-xs text-ink-2 leading-relaxed flex items-start gap-2.5">
-                <i data-lucide="message-square" class="w-4 h-4 text-accent shrink-0 mt-0.5"></i>
-                <div>
-                  <span class="font-semibold text-ink">Bildirim Detayı: </span>${esc(p.details)}
+                  ${p.afterPhotoUrl && viewed === 4 ? `<figure><figcaption class="stg-label">Onarım sonrası</figcaption><img src="${esc(p.afterPhotoUrl)}" alt="Onarım sonrası saha fotoğrafı" class="w-full max-h-72 object-cover rounded-xl border border-line" /></figure>` : ''}
+                  ${p.details ? `<section><h4 class="stg-label">Bildirimde yazan</h4><p class="text-sm text-ink-2 leading-relaxed">${esc(p.details)}</p></section>` : ''}
+                  <section class="stg-facts-inline"><h4 class="stg-label">İhbar bilgileri</h4>${Stages.facts(p)}</section>
+                  <section><h4 class="stg-label">İşlem geçmişi</h4>${Stages.history(p)}</section>
                 </div>
               </div>
-
-              <!-- 4 Aşamalı Etkileşimli İlerleme Çubuğu -->
-              <div class="pt-1">
-                <div class="relative flex items-start justify-between">
-                  <div aria-hidden="true" class="absolute top-5 left-8 right-8 h-1 rounded-full bg-muted overflow-hidden">
-                    <div class="h-full rounded-full transition-all duration-500 ${curStage === 4 ? 'bg-ok-solid' : 'bg-accent-solid'}" style="width: ${progressPct}%"></div>
-                  </div>
-
-                  ${LEAK_STAGES.map((st) => {
-                    const done = st.stage < curStage || (curStage === 4 && st.stage === 4);
-                    const active = st.stage === curStage && curStage < 4;
-                    const selected = st.stage === viewedStage;
-                    const bubbleCls = done
-                      ? 'bg-ok-solid text-white border-ok-solid shadow-sm'
-                      : active
-                        ? 'bg-accent-solid text-white border-accent-solid shadow-md'
-                        : 'bg-surface-2 text-ink-3 border-line hover:border-line-strong';
-                    return `
-                      <button type="button" data-wm-stage-bubble="${st.stage}" class="relative z-10 flex flex-col items-center gap-1.5 w-1/4 cursor-pointer group">
-                        <div class="w-10 h-10 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all ${bubbleCls} ${selected ? 'scale-110' : 'group-hover:scale-105'}">
-                          ${done ? '<i data-lucide="check" class="w-4 h-4"></i>' : `<i data-lucide="${st.icon}" class="w-4 h-4"></i>`}
-                        </div>
-                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${
-                          selected
-                            ? 'bg-accent-soft text-accent border border-accent-line'
-                            : done ? 'text-ok' : 'text-ink-3'
-                        }">${st.short}</span>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-                <p class="text-[11px] text-ink-3 text-center mt-2">Detaylarını görmek için yukarıdaki aşamalara tıklayabilirsiniz.</p>
-              </div>
-
-              <!-- Seçili Aşama Zengin Saha Kartı -->
-              <div class="rounded-2xl border p-4 space-y-3 transition-all ${
-                isDone ? 'border-ok-line bg-ok-soft' : isActive ? 'border-accent-line bg-accent-soft' : 'border-line bg-surface-2'
-              }">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <strong class="text-sm font-bold ${isDone ? 'text-ok' : isActive ? 'text-accent' : 'text-ink'}">${esc(info.title)}</strong>
-                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    isDone ? 'bg-ok-solid text-white' : isActive ? 'bg-accent-solid text-white' : 'bg-muted text-ink-3'
-                  }">${isDone ? 'Tamamlandı' : isActive ? 'Şu An İşlemde' : 'Sırada Bekliyor'}</span>
-                </div>
-
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                  <div class="rounded-xl bg-surface border border-line px-3 py-2 flex items-center gap-2">
-                    <i data-lucide="users" class="w-3.5 h-3.5 text-accent shrink-0"></i>
-                    <span class="text-ink-3">Sorumlu: <strong class="text-ink">${esc(viewedStage >= 2 && p.assignedTeam ? p.assignedTeam : info.unit)}</strong></span>
-                  </div>
-                  <div class="rounded-xl bg-surface border border-line px-3 py-2 flex items-center gap-2">
-                    <i data-lucide="clock" class="w-3.5 h-3.5 text-accent shrink-0"></i>
-                    <span class="text-ink-3">Tahmini Süre: <strong class="text-ink">${esc(info.eta)}</strong></span>
-                  </div>
-                </div>
-
-                <p class="text-xs text-ink-2 leading-relaxed">${esc(info.desc)}</p>
-
-                <!-- Saha İşlem Adımları Kontrol Listesi -->
-                <div class="rounded-xl bg-surface border border-line p-3 space-y-1.5">
-                  <div class="text-[11px] font-semibold text-ink-3 uppercase tracking-wide">Bu Aşamada Yapılan İşlemler</div>
-                  <ul class="space-y-1.5 text-xs">
-                    ${info.checklist.map((step, i) => {
-                      const stepDone = isDone || (isActive && i === 0);
-                      return `
-                        <li class="flex items-start gap-2 ${stepDone ? 'text-ink' : 'text-ink-3'}">
-                          <span class="mt-0.5 flex h-4 w-4 items-center justify-center rounded-full shrink-0 text-[10px] font-bold ${
-                            stepDone ? 'bg-ok-solid text-white' : isActive ? 'bg-accent-soft text-accent border border-accent-line' : 'bg-muted text-ink-3'
-                          }">${stepDone ? '✓' : (i + 1)}</span>
-                          <span>${esc(step)}</span>
-                        </li>
-                      `;
-                    }).join('')}
-                  </ul>
-                </div>
-
-                <!-- Vatandaş Bilgilendirme Notu -->
-                <div class="flex items-start gap-2 text-[11px] text-ink-2 pt-0.5">
-                  <i data-lucide="info" class="w-3.5 h-3.5 text-accent shrink-0 mt-0.5"></i>
-                  <span>${esc(info.citizenNote)}</span>
-                </div>
-              </div>
-
-              ${(p.stageNote || history.length > 0) ? `
-                <div class="rounded-2xl border border-line bg-surface-2 p-3.5 space-y-2">
-                  <div class="text-[11px] font-semibold text-ink-3 uppercase tracking-wide">Saha Kayıtları ve Ekip Notları</div>
-                  ${p.stageNote ? `<p class="text-xs text-ink"><strong>Son Ekip Notu:</strong> ${esc(p.stageNote)}</p>` : ''}
-                  ${history.length > 0 ? `
-                    <div class="space-y-1.5 max-h-28 overflow-y-auto pr-1">
-                      ${history.slice().reverse().map((h) => `
-                        <div class="flex items-center justify-between gap-2 rounded-lg bg-surface border border-line px-2.5 py-1.5 text-[11px]">
-                          <span class="text-ink-2"><strong>Aşama ${h.stage}/4</strong> · ${esc(h.team || h.by || 'MASKİ Ekibi')}${h.note ? ` — ${esc(h.note)}` : ''}</span>
-                          <span class="text-ink-3 shrink-0">${esc((h.at || '').slice(0, 16).replace('T', ' '))}</span>
-                        </div>
-                      `).join('')}
-                    </div>
-                  ` : ''}
-                </div>
-              ` : ''}
-
-              <div class="flex justify-end gap-2 pt-1">
-                ${isMuni && p.isDbReport ? `
-                  <button type="button" id="wm-lsm-admin" class="px-4 py-2 rounded-full bg-accent-solid text-white text-xs font-bold cursor-pointer shadow-sm">
-                    Yönetim Panelinde Güncelle →
-                  </button>
-                ` : ''}
-                <button type="button" id="wm-lsm-ok" class="px-4 py-2 rounded-full border border-line bg-surface-2 text-xs font-semibold text-ink cursor-pointer">Kapat</button>
-              </div>
+              ${isMuni && p.isDbReport ? `
+                <footer class="stg-foot">
+                  <button type="button" id="wm-lsm-admin" class="tap px-5 rounded-lg bg-accent-solid hover:bg-accent-solid-hover text-white text-sm font-bold cursor-pointer">Yönetim panelinde güncelle</button>
+                </footer>` : ''}
             </div>
-          </div>
-        `;
+          </div>`;
         refreshIcons(mRoot);
-        const close = () => { mRoot.innerHTML = ''; };
-        document.getElementById('wm-lsm-close')?.addEventListener('click', close);
-        document.getElementById('wm-lsm-ok')?.addEventListener('click', close);
-        document.getElementById('wm-lsm-backdrop')?.addEventListener('click', (e) => { if (e.target.id === 'wm-lsm-backdrop') close(); });
+        window.SuyumApi.attachDialog(mRoot, close);
+        mRoot.querySelector('[data-scroll]').scrollTop = scroll;
+        document.getElementById('wm-lsm-close').addEventListener('click', close);
+        document.getElementById('wm-lsm-backdrop').addEventListener('click', (e) => { if (e.target.id === 'wm-lsm-backdrop') close(); });
         document.getElementById('wm-lsm-admin')?.addEventListener('click', () => { close(); onOpenAdminReport?.(p.id); });
         mRoot.querySelectorAll('[data-wm-stage-bubble]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            viewedStage = parseInt(btn.getAttribute('data-wm-stage-bubble'), 10);
-            drawModal();
-          });
+          btn.addEventListener('click', () => { viewed = Number(btn.getAttribute('data-wm-stage-bubble')); drawModal(false); mRoot.querySelector(`[data-wm-stage-bubble="${viewed}"]`).focus({ preventScroll: true }); });
         });
       }
 
-      drawModal();
-    }
-
-    function drawMarkers() {
-      markersLayerGroup.clearLayers();
-      const filtered = state.selectedCategory === 'all'
-        ? points
-        : points.filter((p) => p.category === state.selectedCategory);
-
-      filtered.forEach((p) => {
-        const marker = L.marker(p.coordinates, {
-          icon: createCustomIcon(p.category, p.status),
-        });
-        marker.bindPopup(buildPopupHtml(p, isMuni), { maxWidth: 350 });
-        marker.on('popupopen', () => {
-          document.getElementById(`popup-stages-btn-${p.id}`)?.addEventListener('click', () => {
-            openLeakStageModal(p);
-          });
-          document.getElementById(`popup-admin-btn-${p.id}`)?.addEventListener('click', () => {
-            onOpenAdminReport?.(p.id);
-          });
-          if (p.hasPhoto && String(p.id).startsWith('leak-')) {
-            apiFetch(`/leak-reports/${encodeURIComponent(p.id)}/photos`)
-              .then((res) => {
-                const photos = res.photos || res.data || [];
-                const phBox = document.getElementById(`popup-photos-${p.id}`);
-                if (phBox && photos.length) {
-                  phBox.classList.remove('hidden');
-                  phBox.innerHTML = photos.map((ph) =>
-                    `<a href="${esc(ph.dataUrl)}" target="_blank" rel="noreferrer"><img src="${esc(ph.dataUrl)}" alt="${esc(ph.name)}" class="w-full h-14 object-cover rounded-md border border-line" /></a>`
-                  ).join('');
-                }
-              })
-              .catch(() => {});
-          }
-        });
-        marker.addTo(markersLayerGroup);
-      });
+      drawModal(true);
     }
 
     function searchMap(rawValue) {
@@ -1230,25 +1193,18 @@
         handleSelectDistrict(dMatch.key);
         return;
       }
-      const demoNeigh = neighborhoods.find((n) => normalizeKey(n.name).includes(q));
-      if (demoNeigh) {
-        handleSelectNeighborhood(demoNeigh);
+      const nMatch = neighborhoods.find((n) => normalizeKey(n.name).includes(q));
+      if (nMatch) {
+        handleSelectNeighborhood(nMatch);
         return;
       }
-      const geoFeature = geoCache?.neighborhoods?.features?.find((f) => normalizeKey(f.properties?.name || '').includes(q));
-      if (geoFeature) {
-        const props = geoFeature.properties || {};
-        let coords = props.center;
-        if (!coords && geoFeature.geometry) {
-          try {
-            const b = L.geoJSON(geoFeature).getBounds().getCenter();
-            coords = [b.lat, b.lng];
-          } catch {}
-        }
-        handleSelectNeighborhood({ ...props, source: 'OpenStreetMap', coordinates: coords });
+      const pMatch = points.find((p) => normalizeKey(p.title).includes(q));
+      if (pMatch) {
+        selectDistrict(pMatch.district);
+        focusPoint(pMatch);
         return;
       }
-      state.searchFeedback = `"${String(rawValue).trim()}" ile eşleşen ilçe veya mahalle bulunamadı.`;
+      state.searchFeedback = `"${String(rawValue).trim()}" için sonuç bulunamadı.`;
       updateFeedback();
     }
 
@@ -1257,87 +1213,29 @@
     updateStatusBadge();
     renderSelectedNeighborhoodCard();
     renderDistrictPanel();
-    drawMarkers();
+    initMap();
 
-    // Toolbar olayları
     document.getElementById('wm-search-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       searchMap(document.getElementById('wm-search-input')?.value || '');
     });
-    document.getElementById('wm-search-input')?.addEventListener('input', (e) => {
-      state.mapSearch = e.target.value;
+    document.getElementById('wm-search-input')?.addEventListener('input', () => {
       if (state.searchFeedback) { state.searchFeedback = ''; updateFeedback(); }
     });
-    document.getElementById('wm-locate-btn')?.addEventListener('click', () => {
-      if (!navigator.geolocation) return;
-      navigator.geolocation.getCurrentPosition(({ coords }) => {
-        mapInstance?.setView([coords.latitude, coords.longitude], 14);
-      }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
-    });
-    document.getElementById('wm-toolbar-district')?.addEventListener('change', (e) => {
-      handleSelectDistrict(e.target.value);
-    });
-    document.getElementById('wm-btn-legend')?.addEventListener('click', () => {
-      state.showLegend = !state.showLegend;
-      document.getElementById('wm-legend-strip')?.classList.toggle('hidden', !state.showLegend);
-    });
-    document.getElementById('wm-btn-districts')?.addEventListener('click', (e) => {
-      state.showDistrictsLayer = !state.showDistrictsLayer;
-      e.currentTarget.className = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border shadow-sm cursor-pointer ${
-        state.showDistrictsLayer ? 'bg-accent-soft border-accent-line text-accent' : 'bg-muted border-line text-ink-3 hover:text-ink'
-      }`;
-      if (state.showDistrictsLayer) mapInstance?.addLayer(districtLayerGroup);
-      else mapInstance?.removeLayer(districtLayerGroup);
-    });
-    document.getElementById('wm-btn-badges')?.addEventListener('click', (e) => {
-      state.showDistrictBadges = !state.showDistrictBadges;
-      e.currentTarget.className = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border shadow-sm cursor-pointer ${
-        state.showDistrictBadges ? 'bg-info-soft border-info-line text-info' : 'bg-muted border-line text-ink-3 hover:text-ink'
-      }`;
-      renderDistrictBadges();
-    });
-    document.getElementById('wm-btn-dma')?.addEventListener('click', (e) => {
-      state.showDmaPressureLayer = !state.showDmaPressureLayer;
-      e.currentTarget.className = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border shadow-sm cursor-pointer ${
-        state.showDmaPressureLayer ? 'bg-warn-soft border-warn-line text-warn ring-2 ring-warn-line' : 'bg-muted border-line text-ink-2 hover:text-ink'
-      }`;
-      districtsGeoRef?.setStyle(getDistrictStyle);
-      neighGeoRef?.setStyle(getNeighborhoodStyle);
-      updateStatusBadge();
+    document.getElementById('wm-toolbar-district')?.addEventListener('change', (e) => handleSelectDistrict(e.target.value));
+    [['wm-tg-districts', 'showDistrictsLayer'], ['wm-tg-badges', 'showDistrictBadges'], ['wm-tg-dma', 'showDmaPressureLayer']].forEach(([id, key]) => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        state[key] = e.target.checked;
+        refreshDistrictStyle();
+      });
     });
     document.getElementById('wm-btn-province')?.addEventListener('click', () => {
-      state.searchFeedback = '';
-      updateFeedback();
       state.selectedNeighborhoodInfo = null;
       renderSelectedNeighborhoodCard();
-      mapInstance?.setView([38.68, 28.05], 9.3);
+      fitProvince();
     });
-    document.getElementById('wm-btn-pick-leak')?.addEventListener('click', () => {
-      state.pickReportPointMode = !state.pickReportPointMode;
-      const btn = document.getElementById('wm-btn-pick-leak');
-      const mapEl = document.getElementById('wm-leaflet-map');
-      if (btn) {
-        btn.className = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
-          state.pickReportPointMode ? 'bg-bad-soft border-bad-line text-bad shadow-sm' : 'bg-surface-2 text-ink-2 border-line hover:text-ink'
-        }`;
-      }
-      if (mapEl) mapEl.style.cursor = state.pickReportPointMode ? 'crosshair' : '';
-      state.searchFeedback = state.pickReportPointMode ? 'Kaçak bildirmek istediğiniz yere haritada tıklayın.' : '';
-      updateFeedback();
-    });
-    mapInstance.on('click', (ev) => {
-      if (!state.pickReportPointMode) return;
-      state.pickReportPointMode = false;
-      const mapEl = document.getElementById('wm-leaflet-map');
-      if (mapEl) mapEl.style.cursor = '';
-      state.searchFeedback = '';
-      updateFeedback();
-      onOpenReport?.([ev.latlng.lat, ev.latlng.lng]);
-    });
+    document.getElementById('wm-btn-pick-leak')?.addEventListener('click', () => setPickMode(!state.pickReportPointMode));
     document.getElementById('wm-btn-report')?.addEventListener('click', () => onOpenReport?.());
-    document.getElementById('wm-reset-focus')?.addEventListener('click', () => {
-      mapInstance?.setView([38.68, 28.05], 9.3);
-    });
   }
 
   window.SuyumWaterMap = { renderWaterMap };

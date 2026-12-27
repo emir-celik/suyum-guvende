@@ -464,7 +464,8 @@
       elderShowAllNotifs: false,
       elderNotifyCooldownUntil: 0,
       elder112SentForScenario: null,
-      elderKvkkConsent: true,
+      elderConsent: null, // sunucudan gelir: { granted, at }
+      elderConsentBusy: false,
 
       // Merkezi TarifeAyar (Mesken)
       meskenTariff: (ctx.tariffs || []).find((t) => t.AboneGrubu === 'mesken') || null,
@@ -489,6 +490,61 @@
     }
 
     fetchElderNotifications();
+
+    apiFetch('/consents/elder')
+      .then((res) => { state.elderConsent = res; })
+      .catch(() => { state.elderConsent = { granted: false, at: null }; })
+      .finally(renderConsentOnly);
+
+    async function setElderConsent(granted) {
+      state.elderConsentBusy = true;
+      renderConsentOnly();
+      try {
+        state.elderConsent = await apiFetch('/consents/elder', { method: 'POST', body: JSON.stringify({ granted }) });
+        showToast(
+          granted ? 'Açık rızanız kaydedildi' : 'Açık rızanız geri çekildi',
+          granted ? 'Artık yakınınıza durum uyarısı gönderebilirsiniz.' : 'Yeniden rıza verene kadar bildirim gönderilemez.',
+          'ok'
+        );
+      } catch (err) {
+        showToast('Rıza kaydedilemedi', err.message || 'Tekrar deneyin.', 'bad');
+      }
+      state.elderConsentBusy = false;
+      renderConsentOnly();
+    }
+
+    function renderConsentHtml() {
+      const c = state.elderConsent;
+      const kvkkLink = `<a href="${esc((window.SUYUM?.base || '') + '/kvkk')}" target="_blank" class="font-semibold text-accent underline">KVKK Aydınlatma Metni</a>`;
+      if (!c) return '<div class="rounded-xl border border-line bg-surface-2 p-3.5 text-xs text-ink-3">Rıza durumu yükleniyor…</div>';
+      if (c.granted) {
+        return `
+          <div class="rounded-xl border border-ok-line bg-ok-soft p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-ink-2">
+            <span><strong class="text-ok">Açık rızanız kayıtlı</strong>${c.at ? ` (${esc(new Date(c.at).toLocaleDateString('tr-TR'))})` : ''}. Ses veya görüntü alınmaz. Ayrıntılar: ${kvkkLink}</span>
+            <button type="button" id="ag-consent-withdraw" ${state.elderConsentBusy ? 'disabled' : ''} class="tap px-3.5 rounded-lg border border-line bg-surface font-semibold text-ink cursor-pointer disabled:opacity-50">Rızamı Geri Çek</button>
+          </div>`;
+      }
+      return `
+        <form id="ag-consent-form" class="rounded-xl border border-accent-line bg-accent-soft p-4 space-y-3 text-xs text-ink-2">
+          <div>
+            <strong class="block text-sm text-ink">Yaşlı Bakım bildirimi için açık rızanız gerekiyor</strong>
+            <p class="mt-1 leading-relaxed">Su kullanım düzeni, yakınınızın durumu hakkında bilgi verebilir. Bildirim gönderirseniz yazdığınız ad, telefon, e-posta ve mesaj kaydedilir. Rızanızı istediğiniz zaman bu ekrandan geri çekebilirsiniz. Ayrıntılar: ${kvkkLink}</p>
+          </div>
+          <label class="flex items-start gap-2.5 cursor-pointer">
+            <input id="ag-consent-check" type="checkbox" required class="check" />
+            <span>Bu verilerin yalnızca yakınımı bilgilendirmek için işlenmesine açık rıza veriyorum; takip edilen kişinin ve bilgilendireceğim yakınımın da onayını aldım.</span>
+          </label>
+          <button type="submit" ${state.elderConsentBusy ? 'disabled' : ''} class="tap px-4 rounded-lg bg-accent-solid text-white font-bold cursor-pointer disabled:opacity-50">Açık Rıza Ver</button>
+        </form>`;
+    }
+
+    function renderConsentOnly() {
+      const box = document.getElementById('ag-elder-consent');
+      if (!box) return;
+      box.innerHTML = renderConsentHtml();
+      document.getElementById('ag-consent-form')?.addEventListener('submit', (e) => { e.preventDefault(); setElderConsent(true); });
+      document.getElementById('ag-consent-withdraw')?.addEventListener('click', () => setElderConsent(false));
+    }
 
     function fetchNightData() {
       Promise.all([
@@ -615,7 +671,7 @@
 
       if (projEl) projEl.textContent = `${formatNum(lab.projectedLitres)} L/gün`;
       if (perEl) perEl.textContent = `${lab.perPersonLitres} L/kişi`;
-      if (savEl) savEl.textContent = `₺${Math.round(lab.monthlySavingsTL)}/ay`;
+      if (savEl) savEl.textContent = `${Math.round(lab.monthlySavingsTL)} TL/ay`;
       if (yrEl) yrEl.textContent = `${lab.yearlySavedM3.toFixed(1)} m³/yıl`;
       if (limStatus) {
         limStatus.textContent = lab.overLimit ? `Hedef aşıldı (%${lab.limitPct})` : `Hedef içinde (%${lab.limitPct})`;
@@ -832,9 +888,9 @@
                 <span class="font-semibold">Tahmini MASKİ Faturası</span>
                 <i data-lucide="receipt" class="w-4 h-4 text-warn"></i>
               </div>
-              <div class="text-2xl font-bold text-ink">₺${bill.totalTL.toFixed(0)} <span class="text-sm font-normal text-ink-3">TL</span></div>
-              <p class="text-[11px] text-ink-3">Su: ₺${bill.waterCost} · Atıksu: ₺${bill.wasteWaterCost}</p>
-              <p class="text-[11px] text-ink-3">Geçen ay faturası: ₺${lastBill.totalTL.toFixed(0)}</p>
+              <div class="text-2xl font-bold text-ink">${bill.totalTL.toFixed(0)} <span class="text-sm font-normal text-ink-3">TL</span></div>
+              <p class="text-[11px] text-ink-3">Su: ${bill.waterCost} TL · Atıksu: ${bill.wasteWaterCost} TL</p>
+              <p class="text-[11px] text-ink-3">Geçen ay faturası: ${lastBill.totalTL.toFixed(0)} TL</p>
             </div>
 
             <div class="card p-5 rounded-xl border border-line space-y-2">
@@ -906,7 +962,7 @@
                     <span class="text-ink-2 font-semibold">Hane Kişi Sayısı</span>
                     <span id="ag-lab-lbl-members" class="font-bold text-accent">${state.householdMembers} kişi</span>
                   </div>
-                  <input id="ag-lab-sl-members" type="range" min="1" max="6" step="1" value="${state.householdMembers}"
+                  <input id="ag-lab-sl-members" type="range" aria-label="Hane kişi sayısı" min="1" max="6" step="1" value="${state.householdMembers}"
                     style="${sliderTrackCss(state.householdMembers, 1, 6)}"
                     class="w-full h-2 rounded-lg appearance-none cursor-pointer accent-cyan-400" />
                 </div>
@@ -916,7 +972,7 @@
                     <span class="text-ink-2 font-semibold">Ortalama Duş Süresi</span>
                     <span id="ag-lab-lbl-shower" class="font-bold text-accent">${state.showerMinutes} dakika</span>
                   </div>
-                  <input id="ag-lab-sl-shower" type="range" min="4" max="16" step="1" value="${state.showerMinutes}"
+                  <input id="ag-lab-sl-shower" type="range" aria-label="Ortalama duş süresi (dakika)" min="4" max="16" step="1" value="${state.showerMinutes}"
                     style="${sliderTrackCss(state.showerMinutes, 4, 16)}"
                     class="w-full h-2 rounded-lg appearance-none cursor-pointer accent-cyan-400" />
                 </div>
@@ -953,7 +1009,7 @@
                     ${lab.overLimit ? `Hedef aşıldı (%${lab.limitPct})` : `Hedef içinde (%${lab.limitPct})`}
                   </span>
                 </div>
-                <input id="ag-lab-sl-limit" type="range" min="150" max="650" step="10" value="${state.dailyLimitLitres}"
+                <input id="ag-lab-sl-limit" type="range" aria-label="Günlük hedef limit (litre)" min="150" max="650" step="10" value="${state.dailyLimitLitres}"
                   style="${sliderTrackCss(state.dailyLimitLitres, 150, 650)}"
                   class="w-full h-2 rounded-lg appearance-none cursor-pointer accent-cyan-400" />
                 <div class="w-full h-2 rounded-full bg-muted overflow-hidden mt-1">
@@ -973,7 +1029,7 @@
                 </div>
                 <div class="rounded-lg bg-surface-2 border border-line p-3">
                   <span class="text-[10px] text-ink-3 uppercase font-bold block">Fatura Kazancı</span>
-                  <strong id="ag-lab-sav" class="text-sm text-ok">₺${Math.round(lab.monthlySavingsTL)}/ay</strong>
+                  <strong id="ag-lab-sav" class="text-sm text-ok">${Math.round(lab.monthlySavingsTL)} TL/ay</strong>
                 </div>
                 <div class="rounded-lg bg-surface-2 border border-line p-3">
                   <span class="text-[10px] text-ink-3 uppercase font-bold block">Yıllık Tasarruf</span>
@@ -1006,7 +1062,7 @@
                 </div>
                 <button type="submit" ${readingValid && !state.readingSubmitting ? '' : 'disabled'}
                   class="rounded-lg bg-accent-solid px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50">
-                  ${state.readingSubmitting ? 'Kaydediliyor…' : 'Ölçüm Ekle'}
+                  ${state.readingSubmitting ? 'Kaydediliyor…' : 'Gece Okumasını Kaydet & Sızıntı Tara'}
                 </button>
               </form>
 
@@ -1065,14 +1121,7 @@
             </div>
           </div>
 
-          <!-- 6698 Sayılı KVKK Açık Rıza & Mahremiyet Güvencesi -->
-          <div class="rounded-xl border border-accent-line bg-accent-soft p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2">
-            <div class="flex items-center gap-2">
-              <i data-lucide="shield-check" class="w-4 h-4 text-accent shrink-0"></i>
-              <span><strong>6698 Sayılı KVKK Uyumu:</strong> Yalnızca abone ve 1. derece yakının açık rızasıyla çalışır; ses/görüntü alınmaz, tüketim verisi üçüncü kişilerle paylaşılmaz.</span>
-            </div>
-            <span class="px-2.5 py-0.5 rounded-full bg-surface border border-line text-[11px] font-semibold text-ok shrink-0">Açık Rıza Onaylı (Pilot)</span>
-          </div>
+          <div id="ag-elder-consent" aria-live="polite"></div>
 
           <!-- Durum Banner + Müdahale Butonları -->
           <div class="rounded-xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${statusCfg.bannerCls}">
@@ -1084,7 +1133,7 @@
               <button type="button" id="ag-elder-notify"
                 class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-accent-solid hover:opacity-95 text-white text-xs font-bold shadow-sm transition-all cursor-pointer">
                 <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i>
-                <span id="ag-elder-notify-label">${ed.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Bildirim Gönder'}</span>
+                <span id="ag-elder-notify-label">${ed.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Durum Uyarısı Gönder'}</span>
               </button>
               ${ed.status !== 'healthy' || state.elderValveClosed ? `
                 <button type="button" id="ag-elder-valve" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white shadow-sm hover:opacity-95 transition-all cursor-pointer ${state.elderValveClosed ? 'bg-ok-solid' : 'bg-warn-solid'}">
@@ -1103,7 +1152,6 @@
 
           <!-- Bildirim & Geri Bildirim Takip Paneli -->
           <div id="ag-elder-tracker"></div>
-          <div id="ag-elder-modal-root"></div>
 
           <!-- Grafik & Oda Kırılımı -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1337,7 +1385,15 @@
         return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
       };
 
+      renderConsentOnly();
+
       document.getElementById('ag-elder-notify')?.addEventListener('click', () => {
+        if (!state.elderConsent?.granted) {
+          showToast('Önce açık rıza gerekiyor', 'Bildirim göndermek için yukarıdaki kutuyu işaretleyip rıza verin.', 'warn');
+          document.getElementById('ag-elder-consent')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          document.getElementById('ag-consent-check')?.focus({ preventScroll: true });
+          return;
+        }
         openElderNotifyModal();
       });
 
@@ -1405,7 +1461,7 @@
       const lbl = document.getElementById('ag-elder-notify-label');
       if (!btn || !lbl) return;
       const rem = getCooldownRemainingSec();
-      const baseLabel = state.elderData.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Bildirim Gönder';
+      const baseLabel = state.elderData.status === 'healthy' ? 'Yakınına Rutin Özeti Gönder' : 'Yakınına Durum Uyarısı Gönder';
       if (rem > 0) {
         lbl.textContent = `Bildirim İletildi (${rem}s)`;
         btn.classList.remove('bg-accent-solid');
@@ -1748,8 +1804,7 @@
     }
 
     function openElderNotifyModal() {
-      const modalRoot = document.getElementById('ag-elder-modal-root');
-      if (!modalRoot) return;
+      const modalRoot = window.SuyumApi.modalRoot('ag-elder-modal-root');
 
       const ed = state.elderData;
       const tpl = getElderTemplate(ed, state.elderValveClosed);
@@ -1786,14 +1841,8 @@
       };
 
       const closeModal = () => {
-        document.removeEventListener('keydown', onEsc);
         modalRoot.innerHTML = '';
       };
-
-      const onEsc = (ev) => {
-        if (ev.key === 'Escape' && !mState.submitting) closeModal();
-      };
-      document.addEventListener('keydown', onEsc);
 
       function updateLivePreview() {
         const contact = getActiveContact();
@@ -1862,12 +1911,12 @@
 
                 <!-- 1. Alıcı Seçimi -->
                 <div class="space-y-2">
-                  <label class="block text-xs font-bold text-ink">1. KVKK Onaylı Alıcı Seçimi</label>
+                  <p class="text-xs font-bold text-ink">1. Alıcı Seçimi</p>
                   <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     ${ELDER_CONTACTS.map((c) => {
                       const sel = mState.contactId === c.id;
                       return `
-                        <button type="button" data-nm-contact="${c.id}"
+                        <button type="button" data-nm-contact="${c.id}" aria-pressed="${sel}"
                           class="p-3 rounded-xl border text-left transition-all cursor-pointer ${
                             sel ? 'border-accent-line bg-accent-soft shadow-sm' : 'border-line bg-surface-2 hover:border-line-strong'
                           }">
@@ -1885,17 +1934,17 @@
                   ${mState.contactId === 'custom' ? `
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                       <div>
-                        <label class="block text-[11px] font-semibold text-ink-2 mb-1">Ad Soyad *</label>
+                        <label for="ag-nm-cname" class="block text-[11px] font-semibold text-ink-2 mb-1">Ad Soyad *</label>
                         <input id="ag-nm-cname" type="text" placeholder="Örn. Fatma Yılmaz" value="${esc(mState.customName)}"
                           class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                       </div>
                       <div>
-                        <label class="block text-[11px] font-semibold text-ink-2 mb-1">Yakınlık</label>
+                        <label for="ag-nm-crel" class="block text-[11px] font-semibold text-ink-2 mb-1">Yakınlık</label>
                         <input id="ag-nm-crel" type="text" placeholder="Örn. Komşu / Yeğeni" value="${esc(mState.customRelation)}"
                           class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                       </div>
                       <div>
-                        <label class="block text-[11px] font-semibold text-ink-2 mb-1">Telefon</label>
+                        <label for="ag-nm-cphone" class="block text-[11px] font-semibold text-ink-2 mb-1">Telefon</label>
                         <input id="ag-nm-cphone" type="text" placeholder="+90 5xx xxx xx xx" value="${esc(mState.customPhone)}"
                           class="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                       </div>
@@ -1905,7 +1954,7 @@
 
                 <!-- 2. Bildirim Kanalları -->
                 <div class="space-y-2">
-                  <label class="block text-xs font-bold text-ink">2. İletim Kanalları</label>
+                  <p class="text-xs font-bold text-ink">2. İletim Kanalları</p>
                   <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     ${Object.entries(CHANNEL_META).map(([key, meta]) => {
                       const active = mState.channels.includes(key);
@@ -2008,6 +2057,7 @@
 
         refreshIcons(modalRoot);
         updateLivePreview();
+        window.SuyumApi.attachDialog(modalRoot, () => { if (!mState.submitting) closeModal(); });
 
         modalRoot.querySelector('#ag-nm-close')?.addEventListener('click', closeModal);
         modalRoot.querySelector('#ag-nm-cancel')?.addEventListener('click', closeModal);

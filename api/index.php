@@ -6,17 +6,28 @@ require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/calculations.php';
 
+ini_set('display_errors', '0');
+header_remove('X-Powered-By');
 header('Content-Type: application/json; charset=utf-8');
+header("Content-Security-Policy: default-src 'none'; frame-ancestors 'none'");
 header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Cache-Control: no-store');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
 
+const MAX_BODY_BYTES = 5_000_000; // 3 fotoğraf × 1,5 MB + alanlar
+
 function jsonInput(): array
 {
-    $raw = file_get_contents('php://input');
+    $raw = file_get_contents('php://input', false, null, 0, MAX_BODY_BYTES + 1);
+    if (strlen((string) $raw) > MAX_BODY_BYTES) {
+        jsonOut(['error' => 'payload_too_large', 'message' => 'Gönderilen veri çok büyük.'], 413);
+    }
     if (!$raw) {
         return [];
     }
@@ -31,10 +42,42 @@ function jsonOut(mixed $data, int $status = 200): void
     exit;
 }
 
+/** Formdan gelen kısa metin: metin olmayan değer boş sayılır, uzunluk sınırlanır. */
+function textField(array $b, string $key, int $max, string $default = ''): string
+{
+    $v = $b[$key] ?? $default;
+    return is_scalar($v) ? mb_substr(trim((string) $v), 0, $max, 'UTF-8') : '';
+}
+
+/** Beyan edilen türe değil, dosyanın gerçekten resim olup olmadığına bakar. */
+function isRealImage(string $dataUrl): bool
+{
+    if (strlen($dataUrl) > 1500000 || !preg_match('#^data:(image/(?:jpeg|png|webp));base64,#', $dataUrl, $m)) {
+        return false;
+    }
+    $bytes = base64_decode(substr($dataUrl, strlen($m[0])), true);
+    $info = $bytes === false ? false : @getimagesizefromstring($bytes);
+    return $info !== false && $info['mime'] === $m[1];
+}
+
+/** Site hesabından çıkan e-postaların tavanı: alıcı başına saatlik, toplamda günlük. */
+function checkMailLimit(PDO $pdo, string $recipient): void
+{
+    checkRateLimit($pdo, 'mail_alici', 6, 3600, $recipient, false);
+    checkRateLimit($pdo, 'mail_toplam', 300, 86400, 'site', false);
+}
+
 function resolveRoute(): string
 {
-    if (!empty($_GET['route'])) {
-        return '/' . ltrim((string) $_GET['route'], '/');
+    if (!empty($_GET['route']) && is_string($_GET['route'])) {
+        $raw = '/' . ltrim((string) $_GET['route'], '/');
+        // route=/yol?a=b biçiminde gelen sorguyu da kabul et
+        [$path, $query] = array_pad(explode('?', $raw, 2), 2, '');
+        if ($query !== '') {
+            parse_str($query, $extra);
+            $_GET += $extra;
+        }
+        return $path;
     }
     $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
     $pos = strpos($uri, '/api');
@@ -45,15 +88,124 @@ function resolveRoute(): string
     return $uri;
 }
 
+/** Kullanıcı satırından oturum açar; token yalnızca HttpOnly çereze yazılır. */
+function startSession(array $user): void
+{
+    $dbRole = (string) $user['Rol'];
+    $role = $dbRole === 'vatandas' ? 'citizen' : 'municipality';
+    $userObj = [
+        'id' => (int) $user['KullaniciId'],
+        'fullName' => $user['AdSoyad'] ?: $user['KullaniciAdi'],
+        'email' => $user['Eposta'] ?: ($user['KullaniciAdi'] . '@manisa.bel.tr'),
+        'role' => $role,
+        'dbRole' => $dbRole,
+    ];
+    setSessionCookie(signAuthToken([
+        'sub' => $userObj['id'], 'email' => $userObj['email'], 'role' => $role,
+        'dbRole' => $dbRole, 'fullName' => $userObj['fullName'], 'pv' => passwordFingerprint((string) $user['ParolaOzeti']),
+    ], SESSION_TTL_SECONDS));
+    jsonOut(['role' => $role, 'dbRole' => $dbRole, 'user' => $userObj]);
+}
+
+/** SMTP yokken yerel denemeyi mümkün kılan kod; üretimde hiçbir zaman dönmez. */
+function devCodeFor(array $mailRes, string $code): ?string
+{
+    return $mailRes['mode'] === 'smtp' || isProduction() ? null : $code;
+}
+
+/** Hesap yokken de aynı süre harcanır; yanıt süresinden hangi e-postanın kayıtlı olduğu anlaşılmaz. */
+function passwordMatches(array|false $user, string $password): bool
+{
+    $hash = $user ? (string) $user['ParolaOzeti'] : password_hash('yok', PASSWORD_DEFAULT);
+    return password_verify($password, $hash) && $user !== false;
+}
+
+function denyDefaultPasswordInProduction(string $password): void
+{
+    if (isProduction() && in_array($password, DEFAULT_DEMO_PASSWORDS, true)) {
+        jsonOut(['error' => 'default_password_locked', 'message' => 'Varsayılan demo şifresi üretim ortamında kapalıdır. Şifre sıfırlama ile yeni şifre belirleyin.'], 403);
+    }
+}
+
+function sessionInfo(array $claims): array
+{
+    $dbRole = (string) ($claims['dbRole'] ?? ($claims['role'] === 'municipality' ? 'belediye' : 'vatandas'));
+    return [
+        'user' => [
+            'id' => $claims['sub'],
+            'fullName' => $claims['fullName'],
+            'email' => $claims['email'],
+            'role' => $claims['role'],
+            'dbRole' => $dbRole,
+        ],
+        'role' => $claims['role'],
+        'dbRole' => $dbRole,
+    ];
+}
+
+const DEMO_HOUSEHOLD = 'ÖRNEK-0001';
+
+/**
+ * Hane ölçümlerinde nesne düzeyinde yetki. Vatandaş yalnızca örnek haneyi görür;
+ * eklediği ölçümler kendi adına ayrı tutulur ve başkasına görünmez.
+ * @return string[] okunacak hane anahtarları; sonuncusu yazılacak olandır
+ */
+function householdKeys(array $claims, string $haneNo): array
+{
+    if (isMunicipality($claims)) {
+        return [$haneNo];
+    }
+    if ($haneNo !== DEMO_HOUSEHOLD) {
+        jsonOut(['error' => 'forbidden', 'message' => 'Bu haneye erişim yetkiniz yok.'], 403);
+    }
+    return [$haneNo, $haneNo . '#' . (int) $claims['sub']];
+}
+
+/** Aynı saatte hem örnek hem kullanıcı ölçümü varsa kullanıcınınki geçerlidir. */
+function householdReadings(PDO $pdo, array $keys, ?string $from = null, ?string $to = null, int $limit = 1000): array
+{
+    $sql = 'SELECT OlcumId, MahalleId, HaneNo, Zaman, Litre, GeceOlcumu FROM HaneTuketim WHERE HaneNo IN (' . implode(',', array_fill(0, count($keys), '?')) . ')';
+    $params = $keys;
+    if ($from) {
+        $sql .= ' AND Zaman >= ?';
+        $params[] = $from;
+    }
+    if ($to) {
+        $sql .= ' AND Zaman <= ?';
+        $params[] = $to;
+    }
+    $stmt = $pdo->prepare($sql . ' ORDER BY Zaman ASC, LENGTH(HaneNo) ASC');
+    $stmt->execute($params);
+    $byTime = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $byTime[$r['Zaman']] = $r;
+    }
+    return array_slice(array_values($byTime), 0, $limit);
+}
+
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+// Bazı sunucular PUT/PATCH/DELETE isteklerini engeller; istemci bunları POST içinde bu başlıkla yollar
+$override = $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? '';
+if ($method === 'POST' && in_array($override, ['PUT', 'PATCH', 'DELETE'], true)) {
+    $method = $override;
+}
 $route = resolveRoute();
-$pdo = getDb();
-$waterData = loadWaterData();
 
 try {
+    $pdo = getDb();
+    $waterData = loadWaterData();
+
     // Health
     if ($method === 'GET' && ($route === '/health' || $route === '/ready')) {
         jsonOut(['status' => 'ok']);
+    }
+
+    // Site üyelere açıktır: giriş/kayıt uçları, açılış isteği ve kişisel veri içermeyen sayaç dışında oturum gerekir
+    if (!str_starts_with($route, '/auth/') && !in_array($route, ['/bootstrap', '/analytics/event'], true)) {
+        $sessionClaims = requireAuthUser();
+        if ($method !== 'GET') {
+            checkRateLimit($pdo, 'yazma', 300, 600, (string) $sessionClaims['sub'], false);
+        }
     }
 
     // ---------------- AUTH ----------------
@@ -70,8 +222,12 @@ try {
             jsonOut(['error' => 'invalid_email', 'message' => 'Geçerli bir e-posta adresi girin.'], 400);
         }
         if (!isValidPassword($password)) {
-            jsonOut(['error' => 'weak_password', 'message' => 'Şifre en az 8 karakter, büyük/küçük harf, rakam ve özel karakter içermelidir.'], 400);
+            jsonOut(['error' => 'weak_password', 'message' => 'Şifre en az 8 karakter olmalı; en az bir harf ve bir rakam içermelidir.'], 400);
         }
+        if (empty($b['privacyNoticeRead'])) {
+            jsonOut(['error' => 'privacy_notice_required', 'message' => 'Devam etmek için KVKK aydınlatma metnini okuduğunuzu işaretleyin.'], 400);
+        }
+        checkRateLimit($pdo, 'register', 5, 3600);
 
         $stmt = $pdo->prepare('SELECT KullaniciId, EpostaDogrulandi FROM Kullanici WHERE Eposta = ?');
         $stmt->execute([$email]);
@@ -93,12 +249,14 @@ try {
             )->execute([$email, $fullName, $email, $hash, 'vatandas', $now]);
             $userId = (int) $pdo->lastInsertId();
         }
+        recordConsent($pdo, $userId, 'aydinlatma', true);
 
         $code = generateOtpCode();
         $exp = gmdate('c', time() + 600);
         $pdo->prepare('INSERT INTO DogrulamaKodu (KullaniciId, KodOzeti, Amac, SonGecerlilik, OlusturmaTarihi) VALUES (?, ?, ?, ?, ?)')
             ->execute([$userId, hashOtpCode($code), 'kayit', $exp, $now]);
 
+        checkMailLimit($pdo, $email);
         $mailRes = sendVerificationEmail($email, $fullName, $code, 'kayit', 10);
 
         jsonOut([
@@ -106,8 +264,7 @@ try {
             'purpose' => 'kayit',
             'email' => $email,
             'deliveryMode' => $mailRes['mode'],
-            'senderEmail' => $mailRes['senderEmail'] ?? null,
-            'devCode' => $mailRes['mode'] === 'smtp' ? null : $code,
+            'devCode' => devCodeFor($mailRes, $code),
             'message' => $mailRes['mode'] === 'smtp'
                 ? '6 haneli doğrulama kodu e-posta adresinize gönderildi.'
                 : 'Doğrulama kodu oluşturuldu (yerel demo modu).',
@@ -118,16 +275,20 @@ try {
         $b = jsonInput();
         $email = normalizeEmail((string) ($b['email'] ?? ''));
         $code = trim((string) ($b['code'] ?? ''));
+        checkRateLimit($pdo, 'verify_email', 10, 600, $email ?: null);
+        checkRateLimit($pdo, 'verify_hesap', 20, 3600, $email, false);
+        // Hesabın var olup olmadığı ele verilmesin diye tüm başarısız durumlar aynı yanıtı alır
+        $invalidCode = ['error' => 'invalid_code', 'message' => 'Kod hatalı veya süresi dolmuş. Yeni kod isteyebilirsiniz.'];
 
-        $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ?');
+        $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ? AND Aktif = 1');
         $stmt->execute([$email]);
         $user = $stmt->fetch();
         if (!$user) {
-            jsonOut(['error' => 'not_found', 'message' => 'Kullanıcı bulunamadı.'], 404);
+            jsonOut($invalidCode, 400);
         }
 
         $cStmt = $pdo->prepare(
-            'SELECT * FROM DogrulamaKodu WHERE KullaniciId = ? AND Kullanildi = 0 ORDER BY KodId DESC LIMIT 3'
+            'SELECT * FROM DogrulamaKodu WHERE KullaniciId = ? AND Amac = \'kayit\' AND Kullanildi = 0 ORDER BY KodId DESC LIMIT 3'
         );
         $cStmt->execute([(int) $user['KullaniciId']]);
         $candidates = $cStmt->fetchAll();
@@ -137,7 +298,7 @@ try {
             static fn ($row) => strtotime($row['SonGecerlilik']) >= time() && (int) $row['DenemeSayisi'] < 5
         ));
         if (!$validCandidates) {
-            jsonOut(['error' => 'code_expired', 'message' => 'Doğrulama kodunun süresi dolmuş. Yeni kod isteyin.'], 400);
+            jsonOut($invalidCode, 400);
         }
 
         $inputHash = hashOtpCode($code);
@@ -152,48 +313,51 @@ try {
         if (!$matchedOtp) {
             $pdo->prepare('UPDATE DogrulamaKodu SET DenemeSayisi = DenemeSayisi + 1 WHERE KodId = ?')
                 ->execute([(int) $validCandidates[0]['KodId']]);
-            jsonOut(['error' => 'invalid_code', 'message' => 'Doğrulama kodu hatalı.'], 400);
+            jsonOut($invalidCode, 400);
         }
 
         $pdo->prepare('UPDATE DogrulamaKodu SET Kullanildi = 1 WHERE KullaniciId = ? AND Kullanildi = 0')
             ->execute([(int) $user['KullaniciId']]);
         $pdo->prepare('UPDATE Kullanici SET EpostaDogrulandi = 1 WHERE KullaniciId = ?')->execute([(int) $user['KullaniciId']]);
 
-        $role = $user['Rol'] === 'vatandas' ? 'citizen' : 'municipality';
-        $dbRole = (string) $user['Rol'];
-        $userObj = [
-            'id' => (int) $user['KullaniciId'],
-            'fullName' => $user['AdSoyad'] ?: $user['KullaniciAdi'],
-            'email' => $user['Eposta'] ?: $user['KullaniciAdi'],
-            'role' => $role,
-            'dbRole' => $dbRole,
-        ];
-        $token = signAuthToken(['sub' => $userObj['id'], 'email' => $userObj['email'], 'role' => $role, 'dbRole' => $dbRole, 'fullName' => $userObj['fullName']]);
-        jsonOut(['token' => $token, 'role' => $role, 'dbRole' => $dbRole, 'user' => $userObj]);
+        if ((int) $user['EpostaDogrulandi'] !== 1) {
+            countProductEvent($pdo, 'kayit_tamamlandi');
+        }
+        startSession($user);
     }
 
     if ($method === 'POST' && $route === '/auth/resend-code') {
         $b = jsonInput();
         $email = normalizeEmail((string) ($b['email'] ?? ''));
-        $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ?');
+        checkRateLimit($pdo, 'resend_code', 3, 600, $email ?: null);
+        checkMailLimit($pdo, $email);
+        // Doğrulanmış hesaba kod gitmez; yoksa yalnızca e-posta koduyla, şifresiz giriş yapılabilirdi
+        $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ? AND Aktif = 1 AND EpostaDogrulandi = 0');
         $stmt->execute([$email]);
         $user = $stmt->fetch();
+        $resendMessage = 'Eğer bu e-posta sistemde kayıtlıysa yeni bir doğrulama kodu gönderildi.';
         if (!$user) {
-            jsonOut(['error' => 'not_found', 'message' => 'Kayıtlı kullanıcı bulunamadı.'], 404);
+            $smtpOn = envVal('SMTP_USER') !== '' && envVal('SMTP_PASS') !== '';
+            jsonOut([
+                'status' => 'resent',
+                'email' => $email,
+                'deliveryMode' => $smtpOn ? 'smtp' : 'dev_console',
+                'devCode' => null,
+                'message' => $resendMessage,
+            ]);
         }
         $code = generateOtpCode();
         $now = gmdate('c');
         $exp = gmdate('c', time() + 600);
-        $amac = (int) $user['EpostaDogrulandi'] === 1 ? 'giris_2fa' : 'kayit';
         $pdo->prepare('INSERT INTO DogrulamaKodu (KullaniciId, KodOzeti, Amac, SonGecerlilik, OlusturmaTarihi) VALUES (?, ?, ?, ?, ?)')
-            ->execute([(int) $user['KullaniciId'], hashOtpCode($code), $amac, $exp, $now]);
+            ->execute([(int) $user['KullaniciId'], hashOtpCode($code), 'kayit', $exp, $now]);
         $mailRes = sendVerificationEmail($email, (string) ($user['AdSoyad'] ?: $user['KullaniciAdi']), $code, 'kayit', 10);
         jsonOut([
             'status' => 'resent',
             'email' => $email,
             'deliveryMode' => $mailRes['mode'],
-            'senderEmail' => $mailRes['senderEmail'] ?? null,
-            'devCode' => $mailRes['mode'] === 'smtp' ? null : $code,
+            'devCode' => devCodeFor($mailRes, $code),
+            'message' => $resendMessage,
         ]);
     }
 
@@ -203,13 +367,16 @@ try {
         $email = normalizeEmail($rawId);
         $password = (string) ($b['password'] ?? '');
         checkRateLimit($pdo, 'login', 15, 300, $email ?: null);
+        checkRateLimit($pdo, 'login_adres', 60, 300);
+        checkRateLimit($pdo, 'login_hesap', 60, 3600, $email, false);
 
         $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE (LOWER(Eposta) = ? OR LOWER(KullaniciAdi) = ?) AND Aktif = 1 LIMIT 1');
         $stmt->execute([$email, mb_strtolower($rawId, 'UTF-8')]);
         $user = $stmt->fetch();
-        if (!$user || !password_verify($password, $user['ParolaOzeti'])) {
+        if (!passwordMatches($user, $password)) {
             jsonOut(['error' => 'invalid_credentials', 'message' => 'E-posta/kullanıcı adı veya şifre hatalı.'], 401);
         }
+        denyDefaultPasswordInProduction($password);
 
         if ((int) $user['EpostaDogrulandi'] !== 1) {
             $code = generateOtpCode();
@@ -219,66 +386,55 @@ try {
                 ->execute([(int) $user['KullaniciId'], hashOtpCode($code), 'kayit', $exp, $now]);
 
             $targetEmail = (string) ($user['Eposta'] ?: $email);
+            checkMailLimit($pdo, $targetEmail);
             $mailRes = sendVerificationEmail($targetEmail, (string) ($user['AdSoyad'] ?: $user['KullaniciAdi']), $code, 'kayit', 10);
 
             jsonOut([
                 'error' => 'email_not_verified',
                 'email' => $targetEmail,
                 'deliveryMode' => $mailRes['mode'],
-                'senderEmail' => $mailRes['senderEmail'] ?? null,
-                'devCode' => $mailRes['mode'] === 'smtp' ? null : $code,
+                'devCode' => devCodeFor($mailRes, $code),
                 'message' => 'Hesabınız henüz doğrulanmamış. E-postanıza gelen 6 haneli kodu girin veya yeni kod isteyin.',
             ], 403);
         }
 
-        $role = $user['Rol'] === 'vatandas' ? 'citizen' : 'municipality';
-        $dbRole = (string) $user['Rol'];
-        $userObj = [
-            'id' => (int) $user['KullaniciId'],
-            'fullName' => $user['AdSoyad'] ?: $user['KullaniciAdi'],
-            'email' => $user['Eposta'] ?: ($user['KullaniciAdi'] . '@manisa.bel.tr'),
-            'role' => $role,
-            'dbRole' => $dbRole,
-        ];
-        $token = signAuthToken(['sub' => $userObj['id'], 'email' => $userObj['email'], 'role' => $role, 'dbRole' => $dbRole, 'fullName' => $userObj['fullName']]);
-        jsonOut(['token' => $token, 'role' => $role, 'dbRole' => $dbRole, 'user' => $userObj]);
+        startSession($user);
     }
 
     if ($method === 'POST' && $route === '/auth/municipality') {
         $b = jsonInput();
         $username = trim((string) ($b['username'] ?? 'admin'));
         $password = (string) ($b['password'] ?? '');
-        checkRateLimit($pdo, 'muni_login', 15, 300, $username);
+        checkRateLimit($pdo, 'muni_login', 8, 300, $username);
+        checkRateLimit($pdo, 'login_adres', 60, 300);
+        checkRateLimit($pdo, 'muni_hesap', 40, 3600, $username, false);
 
         $stmt = $pdo->prepare("SELECT * FROM Kullanici WHERE KullaniciAdi = ? AND Rol IN ('belediye','yonetici') AND Aktif = 1");
         $stmt->execute([$username]);
         $user = $stmt->fetch();
-        if (!$user || !password_verify($password, $user['ParolaOzeti'])) {
+        if (!passwordMatches($user, $password)) {
             jsonOut(['error' => 'invalid_credentials', 'message' => 'Belediye kullanıcı adı veya şifre hatalı.'], 401);
         }
 
-        $dbRole = (string) $user['Rol'];
-        $userObj = [
-            'id' => (int) $user['KullaniciId'],
-            'fullName' => $user['AdSoyad'] ?: $user['KullaniciAdi'],
-            'email' => $user['Eposta'] ?: ($user['KullaniciAdi'] . '@manisa.bel.tr'),
-            'role' => 'municipality',
-            'dbRole' => $dbRole,
-        ];
-        $token = signAuthToken(['sub' => $userObj['id'], 'email' => $userObj['email'], 'role' => 'municipality', 'dbRole' => $dbRole, 'fullName' => $userObj['fullName']]);
-        jsonOut(['token' => $token, 'role' => 'municipality', 'dbRole' => $dbRole, 'user' => $userObj]);
+        denyDefaultPasswordInProduction($password);
+        startSession($user);
+    }
+
+    if ($method === 'POST' && $route === '/auth/logout') {
+        setSessionCookie('');
+        jsonOut(['status' => 'ok']);
     }
 
     if ($method === 'POST' && $route === '/auth/forgot-password') {
         $b = jsonInput();
         $email = normalizeEmail((string) ($b['email'] ?? ''));
         checkRateLimit($pdo, 'forgot_pw', 6, 600, $email ?: null);
+        checkMailLimit($pdo, $email);
         $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ? AND Aktif = 1');
         $stmt->execute([$email]);
         $user = $stmt->fetch();
         $devCode = null;
         $mode = envVal('SMTP_USER') !== '' && envVal('SMTP_PASS') !== '' ? 'smtp' : 'dev_console';
-        $senderEmail = envVal('SMTP_USER') ?: null;
         if ($user) {
             $code = generateOtpCode();
             $now = gmdate('c');
@@ -287,15 +443,11 @@ try {
                 ->execute([(int) $user['KullaniciId'], hashOtpCode($code), 'sifre_sifirlama', $exp, $now]);
             $mailRes = sendVerificationEmail($email, (string) ($user['AdSoyad'] ?: $user['KullaniciAdi']), $code, 'sifre_sifirlama', 10);
             $mode = $mailRes['mode'];
-            $senderEmail = $mailRes['senderEmail'] ?? null;
-            if ($mode !== 'smtp') {
-                $devCode = $code;
-            }
+            $devCode = devCodeFor($mailRes, $code);
         }
         jsonOut([
             'status' => 'ok',
             'deliveryMode' => $mode,
-            'senderEmail' => $senderEmail,
             'devCode' => $devCode,
             'message' => 'Eğer bu e-posta sistemde kayıtlıysa 6 haneli şifre sıfırlama kodu gönderildi.',
         ]);
@@ -307,16 +459,18 @@ try {
         $code = trim((string) ($b['code'] ?? ''));
         $newPw = (string) ($b['newPassword'] ?? '');
         checkRateLimit($pdo, 'reset_pw', 10, 600, $email ?: null);
+        checkRateLimit($pdo, 'reset_hesap', 20, 3600, $email, false);
 
         if (!isValidPassword($newPw)) {
-            jsonOut(['error' => 'weak_password', 'message' => 'Yeni şifre güvenlik kurallarını karşılamıyor.'], 400);
+            jsonOut(['error' => 'weak_password', 'message' => 'Şifre en az 8 karakter olmalı; en az bir harf ve bir rakam içermelidir.'], 400);
         }
+        $invalidCode = ['error' => 'invalid_code', 'message' => 'Sıfırlama kodu hatalı veya süresi dolmuş. Yeni kod isteyebilirsiniz.'];
 
-        $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ?');
+        $stmt = $pdo->prepare('SELECT * FROM Kullanici WHERE Eposta = ? AND Aktif = 1');
         $stmt->execute([$email]);
         $user = $stmt->fetch();
         if (!$user) {
-            jsonOut(['error' => 'not_found', 'message' => 'Kullanıcı bulunamadı.'], 404);
+            jsonOut($invalidCode, 400);
         }
 
         $cStmt = $pdo->prepare(
@@ -325,12 +479,16 @@ try {
         $cStmt->execute([(int) $user['KullaniciId']]);
         $otp = $cStmt->fetch();
         if (!$otp || strtotime($otp['SonGecerlilik']) < time() || (int) $otp['DenemeSayisi'] >= 5) {
-            jsonOut(['error' => 'code_expired', 'message' => 'Sıfırlama kodunun süresi dolmuş veya deneme hakkı bitti. Yeni kod isteyin.'], 400);
+            jsonOut($invalidCode, 400);
         }
         if (!hash_equals($otp['KodOzeti'], hashOtpCode($code))) {
             $pdo->prepare('UPDATE DogrulamaKodu SET DenemeSayisi = DenemeSayisi + 1 WHERE KodId = ?')
                 ->execute([(int) $otp['KodId']]);
-            jsonOut(['error' => 'invalid_code', 'message' => 'Sıfırlama kodu geçersiz.'], 400);
+            jsonOut($invalidCode, 400);
+        }
+        // Yetkili hesaplarda daha sıkı kural; kod doğrulandıktan sonra söylenir ki hesap türü dışarıdan anlaşılmasın
+        if ($user['Rol'] !== 'vatandas' && !isValidPassword($newPw, true)) {
+            jsonOut(['error' => 'weak_password', 'message' => 'Belediye ve yönetici hesaplarında şifre ayrıca büyük harf, küçük harf ve özel karakter içermelidir.'], 400);
         }
 
         $pdo->prepare('UPDATE DogrulamaKodu SET Kullanildi = 1 WHERE KodId = ?')->execute([(int) $otp['KodId']]);
@@ -341,18 +499,7 @@ try {
 
     if ($method === 'GET' && $route === '/auth/me') {
         $claims = requireAuthUser();
-        $dbRole = (string) ($claims['dbRole'] ?? ($claims['role'] === 'municipality' ? 'belediye' : 'vatandas'));
-        jsonOut([
-            'user' => [
-                'id' => $claims['sub'],
-                'fullName' => $claims['fullName'],
-                'email' => $claims['email'],
-                'role' => $claims['role'],
-                'dbRole' => $dbRole,
-            ],
-            'role' => $claims['role'],
-            'dbRole' => $dbRole,
-        ]);
+        jsonOut(sessionInfo($claims));
     }
 
     if ($method === 'GET' && $route === '/auth/admin/users') {
@@ -379,6 +526,9 @@ try {
             if ((int) $claims['sub'] === $targetId && isset($b['active']) && !$b['active']) {
                 jsonOut(['error' => 'cannot_deactivate_self', 'message' => 'Kendi hesabınızı pasifleştiremezsiniz.'], 400);
             }
+            if ((int) $claims['sub'] === $targetId && isset($b['role']) && $b['role'] !== 'yonetici') {
+                jsonOut(['error' => 'cannot_demote_self', 'message' => 'Kendi yönetici yetkinizi kaldıramazsınız.'], 400);
+            }
             if (isset($b['active'])) {
                 $pdo->prepare('UPDATE Kullanici SET Aktif = ? WHERE KullaniciId = ?')->execute([(int) (bool) $b['active'], $targetId]);
             }
@@ -399,13 +549,15 @@ try {
     }
 
     // ---------------- DATA & WATER BALANCE ----------------
+    // Herkese açık okuma verileri; hem kendi uçlarından hem tek seferde /bootstrap'tan sunulur
+    $getTariffs = static function () use ($pdo): array {
+        return $pdo->query('SELECT AboneGrubu, Kademe1Sinir, Kademe2Sinir, Kademe1Fiyat, Kademe2Fiyat, Kademe3Fiyat, AtiksuOrani, CtvBirim, SuKdvOrani, AtiksuKdvOrani, KademeModu, KaynakNotu, GuncellemeTarihi FROM TarifeAyar ORDER BY AyarId ASC')->fetchAll();
+    };
     if ($method === 'GET' && $route === '/tariffs/public') {
-        requireAuthUser();
-        $tariffs = $pdo->query('SELECT AboneGrubu, Kademe1Sinir, Kademe2Sinir, Kademe1Fiyat, Kademe2Fiyat, Kademe3Fiyat, AtiksuOrani, CtvBirim, SuKdvOrani, AtiksuKdvOrani, KademeModu, KaynakNotu, GuncellemeTarihi FROM TarifeAyar ORDER BY AyarId ASC')->fetchAll();
-        jsonOut(['tariffs' => $tariffs]);
+        jsonOut(['tariffs' => $getTariffs()]);
     }
 
-    if ($method === 'GET' && $route === '/water-balance') {
+    $getWaterBalance = static function () use ($pdo): array {
         $rows = $pdo->query('SELECT IlceId, Ad, VerilenM3, OlculenM3 FROM Ilce ORDER BY Ad')->fetchAll();
         $totalVerilen = 0.0;
         $totalOlculen = 0.0;
@@ -455,14 +607,17 @@ try {
             'preventedMonthlyBudgetTL' => $nexus['budgetTL'],
             'preventedMonthlyCarbonKg' => $nexus['carbonKg'],
         ];
-        jsonOut([
+        return [
             'balance' => $balance,
             'districts' => $districts,
             'totals' => [
                 'suppliedM3' => $totalVerilen,
                 'measuredM3' => $totalOlculen,
             ],
-        ]);
+        ];
+    };
+    if ($method === 'GET' && $route === '/water-balance') {
+        jsonOut($getWaterBalance());
     }
 
     if ($method === 'PATCH' && preg_match('#^/water-balance/(.+)$#', $route, $m)) {
@@ -483,7 +638,7 @@ try {
         jsonOut(['status' => 'ok', 'district' => $districtName, 'suppliedM3' => $supplied, 'measuredM3' => $measured]);
     }
 
-    if ($method === 'GET' && $route === '/districts') {
+    $getDistricts = static function () use ($pdo, $waterData): array {
         $dbRows = $pdo->query('SELECT Ad, VerilenM3, OlculenM3 FROM Ilce')->fetchAll();
         $dbByName = [];
         foreach ($dbRows as $r) {
@@ -507,7 +662,10 @@ try {
             }
             $merged[] = $d;
         }
-        jsonOut(['districts' => $merged]);
+        return $merged;
+    };
+    if ($method === 'GET' && $route === '/districts') {
+        jsonOut(['districts' => $getDistricts()]);
     }
 
     if ($method === 'GET' && $route === '/neighborhoods') {
@@ -574,30 +732,14 @@ try {
     }
 
     if ($method === 'GET' && preg_match('#^/households/([^/]+)/readings$#', $route, $m)) {
-        requireAuthUser();
         $haneNo = urldecode($m[1]);
-        $from = $_GET['from'] ?? null;
-        $to = $_GET['to'] ?? null;
+        $keys = householdKeys(requireAuthUser(), $haneNo);
         $limit = isset($_GET['limit']) ? max(1, min(1000, (int) $_GET['limit'])) : 500;
-
-        $sql = 'SELECT OlcumId, MahalleId, HaneNo, Zaman, Litre, GeceOlcumu FROM HaneTuketim WHERE HaneNo = ?';
-        $params = [$haneNo];
-        if (is_string($from) && $from !== '') {
-            $sql .= ' AND Zaman >= ?';
-            $params[] = $from;
-        }
-        if (is_string($to) && $to !== '') {
-            $sql .= ' AND Zaman <= ?';
-            $params[] = $to;
-        }
-        $sql .= ' ORDER BY Zaman ASC LIMIT ' . $limit;
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
-        $rows = $stmt->fetchAll();
+        $rows = householdReadings($pdo, $keys, is_string($_GET['from'] ?? null) ? $_GET['from'] : null, is_string($_GET['to'] ?? null) ? $_GET['to'] : null, $limit);
         $data = array_map(static fn ($r) => [
             'id' => (int) $r['OlcumId'],
             'neighborhoodId' => (int) $r['MahalleId'],
-            'householdNo' => $r['HaneNo'],
+            'householdNo' => $haneNo,
             'time' => $r['Zaman'],
             'litres' => (float) $r['Litre'],
             'night' => (bool) $r['GeceOlcumu'],
@@ -606,8 +748,9 @@ try {
     }
 
     if ($method === 'POST' && preg_match('#^/households/([^/]+)/readings$#', $route, $m)) {
-        requireAuthUser();
         $haneNo = urldecode($m[1]);
+        $keys = householdKeys(requireAuthUser(), $haneNo);
+        $storeKey = $keys[count($keys) - 1];
         $b = jsonInput();
         $time = trim((string) ($b['time'] ?? ''));
         $litres = $b['litres'] ?? null;
@@ -634,11 +777,12 @@ try {
             'INSERT INTO HaneTuketim (MahalleId, HaneNo, Zaman, Litre, GeceOlcumu) VALUES (?, ?, ?, ?, ?)
              ON CONFLICT(HaneNo, Zaman) DO UPDATE SET Litre = excluded.Litre, GeceOlcumu = excluded.GeceOlcumu'
         );
-        $upStmt->execute([$neighborhoodId, $haneNo, $time, $litresVal, $isNight]);
+        $upStmt->execute([$neighborhoodId, $storeKey, $time, $litresVal, $isNight]);
 
         $idStmt = $pdo->prepare('SELECT OlcumId FROM HaneTuketim WHERE HaneNo = ? AND Zaman = ? LIMIT 1');
-        $idStmt->execute([$haneNo, $time]);
+        $idStmt->execute([$storeKey, $time]);
         $olcumId = (int) $idStmt->fetchColumn();
+        countProductEvent($pdo, 'gece_olcumu');
 
         jsonOut([
             'data' => [
@@ -654,11 +798,7 @@ try {
     }
 
     if ($method === 'GET' && preg_match('#^/households/([^/]+)/night-leak$#', $route, $m)) {
-        requireAuthUser();
-        $haneNo = urldecode($m[1]);
-        $stmt = $pdo->prepare('SELECT Zaman, Litre FROM HaneTuketim WHERE HaneNo = ? ORDER BY Zaman ASC LIMIT 1000');
-        $stmt->execute([$haneNo]);
-        $rows = $stmt->fetchAll();
+        $rows = householdReadings($pdo, householdKeys(requireAuthUser(), urldecode($m[1])));
         if (!$rows) {
             jsonOut(['error' => 'not_found', 'message' => 'Bu hane için ölçüm yok.'], 404);
         }
@@ -667,25 +807,43 @@ try {
     }
 
     if ($method === 'GET' && preg_match('#^/households/([^/]+)$#', $route, $m)) {
-        requireAuthUser();
-        $haneNo = urldecode($m[1]);
-        $household = $waterData['initialHouseholdData'] ?? [];
-        $rows = $pdo->prepare('SELECT Zaman, Litre, GeceOlcumu FROM HaneTuketim WHERE HaneNo = ? ORDER BY Zaman ASC');
-        $rows->execute([$haneNo]);
-        $readings = $rows->fetchAll();
-        jsonOut(['household' => $household, 'readings' => $readings]);
+        $rows = householdReadings($pdo, householdKeys(requireAuthUser(), urldecode($m[1])));
+        $readings = array_map(static fn ($r) => ['Zaman' => $r['Zaman'], 'Litre' => $r['Litre'], 'GeceOlcumu' => $r['GeceOlcumu']], $rows);
+        jsonOut(['household' => $waterData['initialHouseholdData'] ?? [], 'readings' => $readings]);
+    }
+
+    // ---------------- AÇIK RIZA (KVKK) ----------------
+    if ($method === 'GET' && $route === '/consents/elder') {
+        $claims = requireAuthUser();
+        jsonOut(consentStatus($pdo, (int) $claims['sub'], 'yasli_bakim'));
+    }
+    if ($method === 'POST' && $route === '/consents/elder') {
+        $claims = requireAuthUser();
+        $b = jsonInput();
+        if (!is_bool($b['granted'] ?? null)) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Rıza değeri true veya false olmalıdır.'], 400);
+        }
+        checkRateLimit($pdo, 'consent', 20, 600, (string) $claims['sub']);
+        recordConsent($pdo, (int) $claims['sub'], 'yasli_bakim', $b['granted']);
+        jsonOut(consentStatus($pdo, (int) $claims['sub'], 'yasli_bakim'));
     }
 
     // ---------------- ELDER CARE NOTIFICATIONS (YAKIN BİLDİRİM & GERİ BİLDİRİM) ----------------
     if ($method === 'GET' && $route === '/elder-notifications') {
-        requireAuthUser();
+        $claims = requireAuthUser();
         $subscriberNo = trim((string) ($_GET['subscriberNo'] ?? ''));
+        $where = [];
+        $params = [];
         if ($subscriberNo !== '') {
-            $stmt = $pdo->prepare('SELECT * FROM YakinBildirim WHERE AboneNo = ? ORDER BY BildirimId DESC LIMIT 25');
-            $stmt->execute([$subscriberNo]);
-        } else {
-            $stmt = $pdo->query('SELECT * FROM YakinBildirim ORDER BY BildirimId DESC LIMIT 25');
+            $where[] = 'AboneNo = ?';
+            $params[] = $subscriberNo;
         }
+        if (!isMunicipality($claims)) {
+            $where[] = 'GonderenId = ?';
+            $params[] = (int) $claims['sub'];
+        }
+        $stmt = $pdo->prepare('SELECT * FROM YakinBildirim' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY BildirimId DESC LIMIT 25');
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
         $mapped = array_map(static function ($r) {
             return [
@@ -714,18 +872,22 @@ try {
 
     if ($method === 'POST' && $route === '/elder-notifications') {
         $claims = requireAuthUser();
+        checkRateLimit($pdo, 'elder_notify', 20, 3600, (string) $claims['sub'], false);
+        if (!consentStatus($pdo, (int) $claims['sub'], 'yasli_bakim')['granted']) {
+            jsonOut(['error' => 'consent_required', 'message' => 'Bildirim göndermek için önce Yaşlı Bakım açık rızasını vermelisiniz.'], 403);
+        }
         $b = jsonInput();
 
-        $subscriberNo = trim((string) ($b['subscriberNo'] ?? '45-YUN-002109'));
-        $scenario = trim((string) ($b['scenario'] ?? 'inactivity_alarm'));
-        $elderName = trim((string) ($b['elderName'] ?? 'Emine Demir'));
-        $scenarioTitle = trim((string) ($b['scenarioTitle'] ?? 'Yaşlı Bakım Durum Bildirimi'));
-        $recipientName = trim((string) ($b['recipientName'] ?? ''));
-        $recipientRelation = trim((string) ($b['recipientRelation'] ?? '1. Derece Yakın'));
-        $recipientPhone = trim((string) ($b['recipientPhone'] ?? ''));
-        $recipientEmail = trim((string) ($b['recipientEmail'] ?? ''));
+        $subscriberNo = textField($b, 'subscriberNo', 40, '45-YUN-002109');
+        $scenario = textField($b, 'scenario', 40, 'inactivity_alarm');
+        $elderName = textField($b, 'elderName', 80, 'Emine Demir');
+        $scenarioTitle = textField($b, 'scenarioTitle', 120, 'Yaşlı Bakım Durum Bildirimi');
+        $recipientName = textField($b, 'recipientName', 80);
+        $recipientRelation = textField($b, 'recipientRelation', 60, '1. Derece Yakın');
+        $recipientPhone = textField($b, 'recipientPhone', 30);
+        $recipientEmail = textField($b, 'recipientEmail', 120);
         $priority = in_array(($b['priority'] ?? 'uyari'), ['acil', 'uyari', 'bilgi'], true) ? (string) $b['priority'] : 'uyari';
-        $message = trim((string) ($b['message'] ?? ''));
+        $message = textField($b, 'message', 600);
         $valveStatus = ($b['valveStatus'] ?? 'acik') === 'kapali' ? 'kapali' : 'acik';
 
         $allowedChannels = ['sms', 'push', 'email', 'ivr'];
@@ -748,11 +910,17 @@ try {
             jsonOut(['error' => 'validation_error', 'message' => 'E-posta kanalı seçiliyse geçerli bir e-posta adresi girmelisiniz.'], 400);
         }
 
+        // Site hesabı üzerinden bağlantılı (oltalama) e-posta gönderilemesin
+        $mailText = implode(' ', [$message, $scenarioTitle, $elderName, $recipientName, $subscriberNo]);
+        if (in_array('email', $channels, true) && preg_match('#https?:|www\.|[a-z0-9-]+\.(com|net|org|info|xyz|top|site|online|link|ru|tr|io|me|co)\b#iu', $mailText)) {
+            jsonOut(['error' => 'validation_error', 'message' => 'E-posta bildiriminde internet adresi kullanılamaz.'], 400);
+        }
+
         // Aynı alıcı + senaryo için 15 saniye içinde mükerrer spam engeli
         $dupStmt = $pdo->prepare(
-            'SELECT OlusturmaTarihi FROM YakinBildirim WHERE AboneNo = ? AND Senaryo = ? AND AliciAd = ? ORDER BY BildirimId DESC LIMIT 1'
+            'SELECT OlusturmaTarihi FROM YakinBildirim WHERE AboneNo = ? AND Senaryo = ? AND AliciAd = ? AND GonderenId = ? ORDER BY BildirimId DESC LIMIT 1'
         );
-        $dupStmt->execute([$subscriberNo, $scenario, $recipientName]);
+        $dupStmt->execute([$subscriberNo, $scenario, $recipientName, (int) $claims['sub']]);
         $lastSent = $dupStmt->fetchColumn();
         if ($lastSent) {
             $elapsed = time() - strtotime((string) $lastSent);
@@ -770,6 +938,8 @@ try {
         if (in_array('email', $channels, true)) {
             if ($recipientEmail !== '') {
                 $priorityLabel = $priority === 'acil' ? 'ACİL' : ($priority === 'uyari' ? 'UYARI' : 'BİLGİ');
+                checkRateLimit($pdo, 'yakin_mail', 10, 86400, (string) $claims['sub'], false);
+                checkMailLimit($pdo, $recipientEmail);
                 $mailRes = sendElderNotificationEmail(
                     $recipientEmail,
                     $recipientName,
@@ -813,6 +983,7 @@ try {
         ]);
 
         $newId = (int) $pdo->lastInsertId();
+        countProductEvent($pdo, 'yakin_bildirim');
         $code = 'BLD-' . str_pad((string) $newId, 4, '0', STR_PAD_LEFT);
 
         jsonOut([
@@ -840,7 +1011,7 @@ try {
     }
 
     if ($method === 'PATCH' && preg_match('#^/elder-notifications/(\d+)/feedback$#', $route, $m)) {
-        requireAuthUser();
+        $claims = requireAuthUser();
         $nid = (int) $m[1];
         $b = jsonInput();
 
@@ -850,17 +1021,23 @@ try {
         if (!$cur) {
             jsonOut(['error' => 'not_found', 'message' => 'Bildirim kaydı bulunamadı.'], 404);
         }
+        if (!isMunicipality($claims) && (int) $cur['GonderenId'] !== (int) $claims['sub']) {
+            jsonOut(['error' => 'forbidden', 'message' => 'Bu bildirim size ait değil.'], 403);
+        }
 
         $deliveryStatus = (string) ($b['deliveryStatus'] ?? $cur['IletimDurumu']);
         if (!in_array($deliveryStatus, ['gonderildi', 'iletildi', 'goruldu', 'yanitlandi'], true)) {
             $deliveryStatus = (string) $cur['IletimDurumu'];
         }
 
-        $replyCode = array_key_exists('replyCode', $b) ? trim((string) $b['replyCode']) : ($cur['YakinYaniti'] ?? null);
-        $replyText = array_key_exists('replyText', $b) ? trim((string) $b['replyText']) : ($cur['YakinYanitMetni'] ?? null);
+        $replyCode = array_key_exists('replyCode', $b) ? textField($b, 'replyCode', 40) : ($cur['YakinYaniti'] ?? null);
+        $replyText = array_key_exists('replyText', $b) ? textField($b, 'replyText', 400) : ($cur['YakinYanitMetni'] ?? null);
         $replyAt = $cur['YakinYanitTarihi'] ?? null;
 
         if (!empty($replyCode) || !empty($replyText)) {
+            if ($cur['IletimDurumu'] !== 'yanitlandi') {
+                countProductEvent($pdo, 'yakin_yanit');
+            }
             $deliveryStatus = 'yanitlandi';
             $replyAt = gmdate('c');
         }
@@ -895,7 +1072,6 @@ try {
             'items' => [
                 ['label' => 'SONDAJ_KUYULARI', 'value' => '2.140+ KUYU', 'status' => 'good'],
                 ['label' => 'AKPINAR_TERFI', 'value' => number_format($wave(410, 14, 0, $tick), 0) . ' L/sn', 'status' => 'good'],
-                ['label' => 'ANA_DEPO_DOLULUK', 'value' => '%' . number_format($wave(71.4, 0.4, 2, $tick), 1), 'status' => 'good'],
                 ['label' => 'YUNUSEMRE_DMA_04', 'value' => number_format($wave(3.28, 0.08, 4, $tick), 2) . ' bar', 'status' => 'good'],
                 ['label' => 'MNF_GECE_DEBISI', 'value' => number_format($wave(14.2, 0.6, 6, $tick), 1) . ' m³/sa', 'status' => 'warn'],
             ],
@@ -1001,8 +1177,8 @@ try {
         $rain = (float) ($b['rainfallMm'] ?? 0);
         $runoff = (float) ($b['runoffCoefficient'] ?? DEFAULT_RUNOFF_COEFFICIENT);
         $unitPrice = max(0.0, (float) ($b['waterUnitPriceTLPerM3'] ?? 35));
-        $district = trim((string) ($b['district'] ?? 'Yunusemre'));
-        $neighborhood = trim((string) ($b['neighborhood'] ?? ''));
+        $district = textField($b, 'district', 60, 'Yunusemre');
+        $neighborhood = textField($b, 'neighborhood', 80);
 
         if ($roof <= 0 || $tank <= 0 || $rain < 0) {
             jsonOut(['error' => 'validation_error', 'message' => 'Çatı alanı ve depo kapasitesi pozitif olmalıdır.'], 400);
@@ -1018,7 +1194,9 @@ try {
             'INSERT INTO HasatSimulasyonu (MahalleId, CatiAlaniM2, DepoLitre, AylikYagisMm, HasatLitre, TasanLitre, Tarih) VALUES (?, ?, ?, ?, ?, ?, ?)'
         )->execute([(int) $mahalleId, $roof, $tank, $rain, $calc['storedLitres'], $calc['overflowLitres'], $now]);
 
-        jsonOut(['id' => (int) $pdo->lastInsertId(), 'result' => $calc, 'createdAt' => $now], 201);
+        $simId = (int) $pdo->lastInsertId();
+        countProductEvent($pdo, 'hasat_kaydi');
+        jsonOut(['id' => $simId, 'result' => $calc, 'createdAt' => $now], 201);
     }
 
     if ($method === 'GET' && $route === '/harvest-simulations') {
@@ -1048,7 +1226,6 @@ try {
             'pipeDiameter' => $r['pipe_diameter'] ?? '',
             'afterPhotoUrl' => $r['after_photo_url'] ?? '',
             'parentReportId' => $r['parent_report_id'] ?? null,
-            'userId' => isset($r['user_id']) && $r['user_id'] !== null ? (int) $r['user_id'] : null,
             'hasPhoto' => (bool) $r['has_photo'],
             'lat' => (float) $r['lat'],
             'lng' => (float) $r['lng'],
@@ -1057,32 +1234,38 @@ try {
             'assignedTeam' => $r['assigned_team'] ?? '',
             'stageNote' => $r['stage_note'] ?? '',
             'stageHistory' => $hist,
+            'stageChecks' => json_decode((string) ($r['stage_checks'] ?? ''), true) ?: [],
             'createdAt' => $r['created_at'],
             'updatedAt' => $r['updated_at'],
         ];
     };
 
-    if ($method === 'GET' && $route === '/leak-reports/mine') {
-        $claims = requireAuthUser();
-        $stmt = $pdo->prepare('SELECT id, neighborhood, district, street, description, severity, category_type, pipe_diameter, after_photo_url, parent_report_id, user_id, has_photo, lat, lng, status, stage, assigned_team, stage_note, stage_history, created_at, updated_at FROM leak_reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 100');
+    $leakColumns = 'id, neighborhood, district, street, description, severity, category_type, pipe_diameter, after_photo_url, parent_report_id, user_id, has_photo, lat, lng, status, stage, assigned_team, stage_note, stage_history, stage_checks, created_at, updated_at';
+    $getMyReports = static function (array $claims) use ($pdo, $mapLeakRow, $leakColumns): array {
+        $stmt = $pdo->prepare("SELECT {$leakColumns} FROM leak_reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 100");
         $stmt->execute([(int) $claims['sub']]);
-        jsonOut(['reports' => array_map($mapLeakRow, $stmt->fetchAll())]);
+        return array_map($mapLeakRow, $stmt->fetchAll());
+    };
+    $getLeakReports = static function () use ($pdo, $mapLeakRow, $leakColumns): array {
+        return array_map($mapLeakRow, $pdo->query("SELECT {$leakColumns} FROM leak_reports ORDER BY created_at DESC LIMIT 200")->fetchAll());
+    };
+
+    if ($method === 'GET' && $route === '/leak-reports/mine') {
+        jsonOut(['reports' => $getMyReports(requireAuthUser())]);
     }
 
     if ($method === 'GET' && $route === '/leak-reports') {
-        requireAuthUser();
-        $rows = $pdo->query('SELECT id, neighborhood, district, street, description, severity, category_type, pipe_diameter, after_photo_url, parent_report_id, user_id, has_photo, lat, lng, status, stage, assigned_team, stage_note, stage_history, created_at, updated_at FROM leak_reports ORDER BY created_at DESC LIMIT 200')->fetchAll();
-        jsonOut(['reports' => array_map($mapLeakRow, $rows)]);
+        jsonOut(['reports' => $getLeakReports()]);
     }
 
     if ($method === 'POST' && $route === '/leak-reports') {
         $claims = requireAuthUser();
         checkRateLimit($pdo, 'leak_create', 15, 600, (string) $claims['sub']);
         $b = jsonInput();
-        $neighborhood = trim((string) ($b['neighborhood'] ?? ''));
-        $district = trim((string) ($b['district'] ?? 'Yunusemre'));
-        $street = trim((string) ($b['street'] ?? ''));
-        $description = trim((string) ($b['description'] ?? ''));
+        $neighborhood = textField($b, 'neighborhood', 80);
+        $district = textField($b, 'district', 60, 'Yunusemre');
+        $street = textField($b, 'street', 160);
+        $description = textField($b, 'description', 1500);
         $severity = (string) ($b['severity'] ?? 'medium');
         $categoryType = (string) ($b['categoryType'] ?? 'icme_suyu_hat');
         $allowedCatTypes = ['icme_suyu_hat', 'bransman', 'kanalizasyon', 'sayac_vana', 'su_kalitesi'];
@@ -1103,12 +1286,15 @@ try {
         // Fotoğraf boyut ve MIME güvenliği (en fazla 3 adet, her biri <= 1.5 MB base64)
         $validPhotos = [];
         foreach (array_slice($photos, 0, 3) as $p) {
+            if (!is_array($p) || !is_string($p['dataUrl'] ?? null)) {
+                continue;
+            }
             $mime = (string) ($p['mimeType'] ?? 'image/jpeg');
             $dataUrl = (string) ($p['dataUrl'] ?? '');
             if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
                 continue;
             }
-            if (!preg_match('#^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$#', $dataUrl) || strlen($dataUrl) > 1500000) {
+            if (!isRealImage($dataUrl)) {
                 continue;
             }
             $validPhotos[] = ['name' => mb_substr((string) ($p['name'] ?? 'foto.jpg'), 0, 120, 'UTF-8'), 'mime' => $mime, 'dataUrl' => $dataUrl];
@@ -1139,6 +1325,14 @@ try {
             }
         }
 
+        countProductEvent($pdo, 'ihbar_gonderildi');
+        if (count($validPhotos) > 0) {
+            countProductEvent($pdo, 'ihbar_fotografli');
+        }
+        if (!empty($b['usedGps'])) {
+            countProductEvent($pdo, 'ihbar_gps');
+        }
+
         jsonOut([
             'report' => [
                 'id' => $id,
@@ -1148,7 +1342,6 @@ try {
                 'description' => $description,
                 'severity' => $severity,
                 'categoryType' => $categoryType,
-                'userId' => (int) $claims['sub'],
                 'hasPhoto' => count($validPhotos) > 0,
                 'lat' => $lat,
                 'lng' => $lng,
@@ -1162,8 +1355,13 @@ try {
     }
 
     if (preg_match('#^/leak-reports/([^/]+)/photos$#', $route, $m) && $method === 'GET') {
-        requireAuthUser();
+        $claims = requireAuthUser();
         $id = $m[1];
+        $own = $pdo->prepare('SELECT user_id FROM leak_reports WHERE id = ?');
+        $own->execute([$id]);
+        if (!isMunicipality($claims) && (int) $own->fetchColumn() !== (int) $claims['sub']) {
+            jsonOut(['error' => 'forbidden', 'message' => 'Fotoğrafları yalnızca bildirimi yapan kişi ve belediye ekibi görebilir.'], 403);
+        }
         $stmt = $pdo->prepare('SELECT FotografId, DosyaAdi, MimeTuru, VeriUrl, OlusturmaTarihi FROM KacakFotograf WHERE IhbarId = ?');
         $stmt->execute([$id]);
         $photos = array_map(static fn ($r) => [
@@ -1203,7 +1401,7 @@ try {
             $claims = requireAuthUser(true);
             $b = jsonInput();
 
-            $curStmt = $pdo->prepare('SELECT status, stage, assigned_team, stage_note, stage_history, pipe_diameter, after_photo_url, user_id, neighborhood FROM leak_reports WHERE id = ?');
+            $curStmt = $pdo->prepare('SELECT status, stage, assigned_team, stage_note, stage_history, stage_checks, pipe_diameter, after_photo_url, user_id, neighborhood FROM leak_reports WHERE id = ?');
             $curStmt->execute([$id]);
             $cur = $curStmt->fetch();
             if (!$cur) {
@@ -1227,15 +1425,23 @@ try {
                 $stage = $status === 'resolved' ? 4 : ($status === 'reviewing' ? 2 : 1);
             }
 
-            $assignedTeam = array_key_exists('assignedTeam', $b) ? trim((string) $b['assignedTeam']) : (string) ($cur['assigned_team'] ?? '');
-            $stageNote = array_key_exists('stageNote', $b) ? trim((string) $b['stageNote']) : (string) ($cur['stage_note'] ?? '');
-            $pipeDiameter = array_key_exists('pipeDiameter', $b) ? trim((string) $b['pipeDiameter']) : (string) ($cur['pipe_diameter'] ?? '');
+            $assignedTeam = array_key_exists('assignedTeam', $b) ? textField($b, 'assignedTeam', 120) : (string) ($cur['assigned_team'] ?? '');
+            $stageNote = array_key_exists('stageNote', $b) ? textField($b, 'stageNote', 1000) : (string) ($cur['stage_note'] ?? '');
+            $pipeDiameter = array_key_exists('pipeDiameter', $b) ? textField($b, 'pipeDiameter', 40) : (string) ($cur['pipe_diameter'] ?? '');
             $afterPhotoUrl = (string) ($cur['after_photo_url'] ?? '');
-            if (!empty($b['afterPhotoUrl']) && is_string($b['afterPhotoUrl'])) {
+            if (($b['afterPhotoUrl'] ?? null) === '') {
+                $afterPhotoUrl = '';
+            } elseif (!empty($b['afterPhotoUrl']) && is_string($b['afterPhotoUrl'])) {
                 $candPhoto = $b['afterPhotoUrl'];
-                if (preg_match('#^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$#', $candPhoto) && strlen($candPhoto) <= 1500000) {
+                if (isRealImage($candPhoto)) {
                     $afterPhotoUrl = $candPhoto;
                 }
+            }
+
+            // Ekibin işaretlediği adımların kimlikleri (assets/js/stages.js)
+            $checks = json_decode((string) ($cur['stage_checks'] ?? ''), true) ?: [];
+            if (is_array($b['stageChecks'] ?? null)) {
+                $checks = array_slice(array_values(array_unique(array_filter($b['stageChecks'], static fn ($c) => is_string($c) && preg_match('/^[a-z]{1,20}$/', $c)))), 0, 40);
             }
 
             $hist = json_decode((string) ($cur['stage_history'] ?? '[]'), true);
@@ -1252,8 +1458,8 @@ try {
                 'at' => $now,
             ];
 
-            $pdo->prepare('UPDATE leak_reports SET status = ?, stage = ?, assigned_team = ?, stage_note = ?, pipe_diameter = ?, after_photo_url = ?, stage_history = ?, updated_at = ?, GuncelleyenId = ? WHERE id = ?')
-                ->execute([$status, $stage, $assignedTeam, $stageNote, $pipeDiameter ?: null, $afterPhotoUrl ?: null, json_encode($hist, JSON_UNESCAPED_UNICODE), $now, (int) $claims['sub'], $id]);
+            $pdo->prepare('UPDATE leak_reports SET status = ?, stage = ?, assigned_team = ?, stage_note = ?, pipe_diameter = ?, after_photo_url = ?, stage_history = ?, stage_checks = ?, updated_at = ?, GuncelleyenId = ? WHERE id = ?')
+                ->execute([$status, $stage, $assignedTeam, $stageNote, $pipeDiameter ?: null, $afterPhotoUrl ?: null, json_encode($hist, JSON_UNESCAPED_UNICODE), json_encode($checks), $now, (int) $claims['sub'], $id]);
 
             // Bağlı mükerrer çocuk bildirimleri de eş zamanlı güncelle
             $pdo->prepare('UPDATE leak_reports SET status = ?, stage = ?, assigned_team = ?, updated_at = ? WHERE parent_report_id = ?')
@@ -1267,7 +1473,7 @@ try {
                 $uStmt->execute([(int) $cur['user_id']]);
                 $owner = $uStmt->fetch();
                 if ($owner && !empty($owner['Eposta'])) {
-                    $stageTitles = [1 => 'İhbar Alındı & Doğrulama', 2 => 'Saha Ekibi Sevk & Tespit', 3 => 'Hat İzolasyonu & Onarım', 4 => 'Basınç Testi & Çözüldü'];
+                    $stageTitles = [1 => 'İhbar alındı', 2 => 'Ekip yönlendirildi', 3 => 'Onarım sürüyor', 4 => 'Arıza giderildi'];
                     sendLeakStatusEmail((string) $owner['Eposta'], (string) ($owner['AdSoyad'] ?: 'Vatandaş'), $id, (string) $cur['neighborhood'], $stage, $stageTitles[$stage] ?? 'Güncellendi', $assignedTeam, $stageNote);
                 }
             }
@@ -1282,12 +1488,13 @@ try {
                 'pipeDiameter' => $pipeDiameter,
                 'afterPhotoUrl' => $afterPhotoUrl,
                 'stageHistory' => $hist,
+                'stageChecks' => $checks,
                 'updatedAt' => $now,
             ]);
         }
         if ($method === 'DELETE') {
             $token = $_SERVER['HTTP_X_DELETE_TOKEN'] ?? '';
-            $claims = verifyAuthToken(bearerTokenFromRequest());
+            $claims = currentClaims();
             $stmt = $pdo->prepare('SELECT delete_token_hash, user_id FROM leak_reports WHERE id = ?');
             $stmt->execute([$id]);
             $row = $stmt->fetch();
@@ -1309,10 +1516,11 @@ try {
     }
 
     // ---------------- MASKİ OPERASYON: KESİNTİLER, KUYULAR, SU KALİTESİ, DENETİM İZİ ----------------
+    $getOutages = static function () use ($pdo): array {
+        return $pdo->query("SELECT * FROM SuKesintisi ORDER BY CASE Durum WHEN 'aktif' THEN 0 WHEN 'planli' THEN 1 ELSE 2 END, KesintiId DESC LIMIT 50")->fetchAll();
+    };
     if ($method === 'GET' && $route === '/outages') {
-        requireAuthUser();
-        $rows = $pdo->query("SELECT * FROM SuKesintisi ORDER BY CASE Durum WHEN 'aktif' THEN 0 WHEN 'planli' THEN 1 ELSE 2 END, KesintiId DESC LIMIT 50")->fetchAll();
-        jsonOut(['outages' => $rows]);
+        jsonOut(['outages' => $getOutages()]);
     }
 
     if ($method === 'POST' && $route === '/outages') {
@@ -1388,10 +1596,67 @@ try {
         jsonOut(['status' => 'ok']);
     }
 
+    $getWaterQuality = static function () use ($pdo): array {
+        return $pdo->query('SELECT * FROM SuKaliteOlcum ORDER BY OlcumId DESC LIMIT 40')->fetchAll();
+    };
     if ($method === 'GET' && $route === '/water-quality') {
-        requireAuthUser();
-        $rows = $pdo->query('SELECT * FROM SuKaliteOlcum ORDER BY OlcumId DESC LIMIT 40')->fetchAll();
-        jsonOut(['samples' => $rows]);
+        jsonOut(['samples' => $getWaterQuality()]);
+    }
+
+    // ---------------- TEK İSTEKTE AÇILIŞ VERİSİ ----------------
+    if ($method === 'GET' && $route === '/bootstrap') {
+        $claims = currentClaims();
+        if (!$claims) {
+            jsonOut(['session' => null]);
+        }
+        jsonOut([
+            'session' => sessionInfo($claims),
+            'balance' => $getWaterBalance()['balance'],
+            'districts' => $getDistricts(),
+            'neighborhoods' => $waterData['manisaNeighborhoods'] ?? [],
+            'points' => $waterData['initialMapPoints'] ?? [],
+            'rainfallMonths' => $waterData['manisaRainfallAverages'] ?? [],
+            'household' => $waterData['initialHouseholdData'] ?? null,
+            'reports' => $getLeakReports(),
+            'myReports' => $getMyReports($claims),
+            'tariffs' => $getTariffs(),
+            'outages' => $getOutages(),
+            'waterQuality' => $getWaterQuality(),
+        ]);
+    }
+
+    // ---------------- ÜRÜN ANALİTİĞİ (kişisel veri yok: gün + olay + sekme + sayaç) ----------------
+    if ($method === 'POST' && $route === '/analytics/event') {
+        checkRateLimit($pdo, 'analytics', 120, 600);
+        $b = jsonInput();
+        $event = (string) ($b['event'] ?? '');
+        $tab = (string) ($b['tab'] ?? '');
+        $tabs = ['watermap', 'aquaguard', 'aquacity', 'rainsave', 'myreports', 'cost', 'admin'];
+        if (!in_array($event, ['giris_acildi', 'ihbar_acildi', 'sekme'], true) || ($tab !== '' && !in_array($tab, $tabs, true))) {
+            jsonOut(['error' => 'validation_error', 'message' => 'Bilinmeyen olay.'], 400);
+        }
+        countProductEvent($pdo, $event, $event === 'sekme' ? $tab : '');
+        jsonOut(['status' => 'ok'], 202);
+    }
+
+    if ($method === 'GET' && $route === '/admin/funnel') {
+        requireAuthUser(true, true);
+        $since = date('Y-m-d', strtotime('-29 days'));
+        $stmt = $pdo->prepare('SELECT Olay, Sekme, SUM(Sayac) AS Toplam FROM UrunOlayi WHERE Gun >= ? GROUP BY Olay, Sekme');
+        $stmt->execute([$since]);
+        $events = [];
+        $tabViews = [];
+        foreach ($stmt->fetchAll() as $r) {
+            if ($r['Olay'] === 'sekme') {
+                $tabViews[$r['Sekme']] = (int) $r['Toplam'];
+            } else {
+                $events[$r['Olay']] = (int) $r['Toplam'];
+            }
+        }
+        $avg = $pdo->prepare('SELECT AVG((julianday(YakinYanitTarihi) - julianday(OlusturmaTarihi)) * 1440) FROM YakinBildirim WHERE YakinYanitTarihi IS NOT NULL AND OlusturmaTarihi >= ?');
+        $avg->execute([$since]);
+        $minutes = $avg->fetchColumn();
+        jsonOut(['since' => $since, 'events' => (object) $events, 'tabViews' => (object) $tabViews, 'avgReplyMinutes' => $minutes === null || $minutes === false ? null : round((float) $minutes, 1)]);
     }
 
     if ($method === 'POST' && $route === '/water-quality') {
@@ -1657,7 +1922,7 @@ try {
         jsonOut(['status' => 'ok', 'tariff' => $stmt->fetch()]);
     }
 
-    jsonOut(['error' => 'not_found', 'message' => 'İstenen API uç noktası bulunamadı: ' . $route], 404);
+    jsonOut(['error' => 'not_found', 'message' => 'İstenen API uç noktası bulunamadı.'], 404);
 } catch (InvalidArgumentException $e) {
     jsonOut(['error' => 'validation_error', 'message' => $e->getMessage()], 400);
 } catch (Throwable $e) {
