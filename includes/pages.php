@@ -460,7 +460,7 @@ function renderInfoPage(string $slug): void
     if ($found) {
         ob_start();
         pageBody($slug);
-        $body = (string) ob_get_clean();
+        $body = labelTableCells((string) ob_get_clean());
         preg_match_all('#<h2 id="([^"]+)">(.*?)</h2>#u', $body, $toc, PREG_SET_ORDER);
     }
     [$icon, $lead] = PAGE_INTROS[$slug] ?? ['help', 'Adres yanlış yazılmış veya sayfa taşınmış olabilir.'];
@@ -528,6 +528,21 @@ function renderInfoPage(string $slug): void
 </body>
 </html>
 <?php
+}
+
+/** Dar ekranda satırlar karta döner; her hücre sütun başlığını data-label ile taşır (style.css: .tbl-stack). */
+function labelTableCells(string $html): string
+{
+    return (string) preg_replace_callback('#<table( class="wide")?>.*?</table>#su', static function (array $m): string {
+        preg_match_all('#<th[^>]*>(.*?)</th>#su', $m[0], $heads);
+        $rows = preg_replace_callback('#<tr>(.*?)</tr>#su', static function (array $row) use ($heads): string {
+            $i = 0;
+            return '<tr role="row">' . preg_replace_callback('#<td>#u', static function () use (&$i, $heads): string {
+                return '<td role="cell" data-label="' . e(html_entity_decode(strip_tags($heads[1][$i++] ?? ''), ENT_QUOTES)) . '">';
+            }, $row[1]) . '</tr>';
+        }, $m[0]);
+        return preg_replace('#^<table( class="wide")?>#', '<table role="table" class="tbl-stack' . (($m[1] ?? '') !== '' ? ' wide' : '') . '">', (string) $rows);
+    }, $html);
 }
 
 function renderRobots(): void

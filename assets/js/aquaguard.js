@@ -1872,8 +1872,8 @@
         const cooldownRem = getCooldownRemainingSec();
 
         modalRoot.innerHTML = `
-          <div id="ag-nm-backdrop" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-            <div class="w-full max-w-2xl rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden animate-fade-in my-auto">
+          <div id="ag-nm-backdrop" class="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-4">
+            <div class="modal-box w-full max-w-2xl rounded-2xl border border-line bg-surface shadow-2xl animate-fade-in">
               <!-- Üst Başlık -->
               <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 ${hdrCls}">
                 <div class="flex items-center gap-3 min-w-0">
@@ -1894,7 +1894,7 @@
               </div>
 
               <!-- İçerik -->
-              <form id="ag-nm-form" class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+              <form id="ag-nm-form" class="modal-scroll p-5 space-y-4">
                 ${mState.error ? `
                   <div class="rounded-xl border border-bad-line bg-bad-soft px-3.5 py-2.5 text-xs text-bad flex items-center gap-2">
                     <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>

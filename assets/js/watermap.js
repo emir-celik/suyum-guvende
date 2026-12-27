@@ -166,7 +166,7 @@
             <form id="wm-search-form" class="flex flex-1 min-w-[15rem] gap-2">
               <div class="flex items-center gap-2 bg-surface-2 rounded-lg border border-line px-3 min-w-0 flex-1">
                 <i data-lucide="search" class="w-4 h-4 text-ink-3 shrink-0"></i>
-                <input id="wm-search-input" type="search" aria-label="İlçe, mahalle veya çeşme ara" placeholder="İlçe, mahalle veya çeşme ara"
+                <input id="wm-search-input" type="search" aria-label="İlçe, mahalle veya çeşme ara" placeholder="İlçe, mahalle, çeşme"
                   class="bg-transparent h-10 text-sm text-ink outline-none w-full min-w-0" />
               </div>
               <button type="submit" class="wm-btn">Ara</button>
@@ -176,7 +176,7 @@
             </select>
             <button type="button" id="wm-btn-province" class="wm-btn"><i data-lucide="maximize" class="w-4 h-4"></i><span>Tüm Manisa</span></button>
           </div>
-          <div id="wm-cat-bar" class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Haritada gösterilecek noktalar"></div>
+          <div id="wm-cat-bar" data-tab-strip class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Haritada gösterilecek noktalar"></div>
         </div>
 
         <div id="wm-feedback-box" role="status" class="hidden px-3 py-2 rounded-lg border border-warn-line bg-warn-soft text-sm text-warn flex items-center justify-between gap-2"></div>
@@ -562,7 +562,7 @@
           <div class="pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-3 shrink-0">
             <span class="flex items-center gap-1">
               <i data-lucide="shield-check" class="w-3.5 h-3.5 text-accent"></i>
-              Kaynak: <strong class="text-ink truncate max-w-[170px]" title="${esc(district.waterSource)}">${esc(district.waterSource)}</strong>
+              Kaynak: <strong class="text-ink">${esc(district.waterSource)}</strong>
             </span>
             <span class="text-accent font-medium">Demo verisi</span>
           </div>

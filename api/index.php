@@ -409,8 +409,8 @@ try {
         checkRateLimit($pdo, 'login_adres', 60, 300);
         checkRateLimit($pdo, 'muni_hesap', 40, 3600, $username, false);
 
-        $stmt = $pdo->prepare("SELECT * FROM Kullanici WHERE KullaniciAdi = ? AND Rol IN ('belediye','yonetici') AND Aktif = 1");
-        $stmt->execute([$username]);
+        $stmt = $pdo->prepare("SELECT * FROM Kullanici WHERE LOWER(KullaniciAdi) = ? AND Rol IN ('belediye','yonetici') AND Aktif = 1");
+        $stmt->execute([mb_strtolower($username, 'UTF-8')]);
         $user = $stmt->fetch();
         if (!passwordMatches($user, $password)) {
             jsonOut(['error' => 'invalid_credentials', 'message' => 'Belediye kullanıcı adı veya şifre hatalı.'], 401);

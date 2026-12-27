@@ -209,8 +209,8 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-1.5">
-              <div class="flex flex-wrap items-center gap-1 p-1 rounded-xl border border-line bg-surface-2">
+            <div class="adm-tabs flex items-center gap-1.5">
+              <div data-tab-strip class="flex flex-wrap items-center gap-1 p-1 rounded-xl border border-line bg-surface-2">
                 <button type="button" data-adm-tab="queue"
                   class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                     state.subTab === 'queue' ? 'bg-accent-solid text-white' : 'text-ink-3 hover:text-ink'
@@ -324,8 +324,8 @@
               </select>
               <input id="out-baslik" aria-label="Kesinti başlığı" type="text" required placeholder="Başlık (örn. Ana Hat Vana Değişimi)" class="sm:col-span-2 rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
               <label class="flex items-center gap-2 text-ink-2 px-2"><input id="out-tanker" type="checkbox" /> <span>Su Tankeri Desteği Var</span></label>
-              <input id="out-baslangic" aria-label="Başlangıç zamanı" type="text" required value="${today} 09:00" placeholder="Başlangıç (YYYY-AA-GG SS:DD)" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
-              <input id="out-bitis" aria-label="Tahmini bitiş zamanı" type="text" required value="${today} 15:00" placeholder="Tahmini Bitiş (YYYY-AA-GG SS:DD)" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+              <input id="out-baslangic" aria-label="Başlangıç zamanı" type="datetime-local" required value="${today}T09:00" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
+              <input id="out-bitis" aria-label="Tahmini bitiş zamanı" type="datetime-local" required value="${today}T15:00" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
               <input id="out-neden" aria-label="Açıklama veya neden" type="text" placeholder="Açıklama / Neden" class="rounded-lg border border-line bg-surface-2 px-3 py-2 text-ink" />
             </div>
             <button type="submit" class="px-4 py-2 rounded-full bg-accent-solid text-white text-xs font-bold cursor-pointer">Kesinti Duyurusunu Yayınla</button>
@@ -1060,8 +1060,8 @@
               durum: document.getElementById('out-durum').value,
               baslik: document.getElementById('out-baslik').value.trim(),
               neden: document.getElementById('out-neden').value.trim(),
-              baslangic: document.getElementById('out-baslangic').value.trim(),
-              tahminiBitis: document.getElementById('out-bitis').value.trim(),
+              baslangic: document.getElementById('out-baslangic').value.replace('T', ' '),
+              tahminiBitis: document.getElementById('out-bitis').value.replace('T', ' '),
               tankerDestegi: document.getElementById('out-tanker').checked,
             }),
           });

@@ -226,7 +226,7 @@
           ` : ''}
 
           <!-- 3. Seçili Mahalle Vurgusu (Hero Vitrini) -->
-          <div class="bg-surface border border-accent-line rounded-xl p-6 shadow-sm relative overflow-hidden">
+          <div class="bg-surface border border-accent-line rounded-xl p-4 sm:p-6 shadow-sm">
             <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
               <div class="space-y-3">
                 <div class="flex flex-wrap items-center gap-2">
@@ -247,17 +247,17 @@
                 </p>
               </div>
 
-              <div class="grid grid-cols-3 gap-3 w-full lg:w-auto">
-                <div class="bg-surface border border-line rounded-xl p-4 text-center min-w-[130px] shadow-sm">
-                  <div class="text-2xl font-semibold text-ink">
+              <div class="grid grid-cols-3 gap-2 sm:gap-3 w-full lg:w-auto">
+                <div class="bg-surface border border-line rounded-xl p-2 sm:p-4 text-center min-w-0 sm:min-w-[130px] shadow-sm">
+                  <div class="ac-num text-lg sm:text-2xl font-semibold text-ink">
                     ${(selN.dailyConsumptionLitres / 1000000).toFixed(2)} M <span class="text-sm font-normal text-ink-3">L</span>
                   </div>
                   <p class="text-[11px] text-ink-3 mt-1 font-medium">Günlük Tüketim</p>
                   <span class="text-[11px] text-ink-3">(${formatNum(Math.round(selN.dailyConsumptionLitres / 1000))} m³)</span>
                 </div>
 
-                <div class="bg-surface border border-line rounded-xl p-4 text-center min-w-[130px] shadow-sm">
-                  <div class="text-2xl font-semibold text-accent">
+                <div class="bg-surface border border-line rounded-xl p-2 sm:p-4 text-center min-w-0 sm:min-w-[130px] shadow-sm">
+                  <div class="ac-num text-lg sm:text-2xl font-semibold text-accent">
                     ${selN.perCapitaDailyLitres} <span class="text-sm font-normal text-ink-3">L</span>
                   </div>
                   <p class="text-[11px] text-ink-3 mt-1 font-medium">Kişi Başı Tüketim</p>
@@ -268,8 +268,8 @@
                   </span>
                 </div>
 
-                <div class="border rounded-xl p-4 text-center min-w-[130px] shadow-sm ${selN.activeLeaks > 0 ? 'bg-bad-soft border-bad-line' : 'bg-ok-soft border-ok-line'}">
-                  <div class="text-2xl font-semibold ${selN.activeLeaks > 0 ? 'text-bad' : 'text-ok'}">
+                <div class="border rounded-xl p-2 sm:p-4 text-center min-w-0 sm:min-w-[130px] shadow-sm ${selN.activeLeaks > 0 ? 'bg-bad-soft border-bad-line' : 'bg-ok-soft border-ok-line'}">
+                  <div class="ac-num text-lg sm:text-2xl font-semibold ${selN.activeLeaks > 0 ? 'text-bad' : 'text-ok'}">
                     ${selN.activeLeaks > 0 ? `${selN.activeLeaks} Nokta` : '0'}
                   </div>
                   <p class="text-[11px] mt-1 font-bold ${selN.activeLeaks > 0 ? 'text-bad' : 'text-ok'}">
@@ -295,10 +295,10 @@
           <!-- 4. Filtreleme & Görünüm Modu Çubuğu -->
           <div class="card p-4 rounded-xl border border-line flex flex-wrap items-center justify-between gap-4 shadow-sm">
             <div class="flex flex-wrap items-center gap-3 flex-1">
-              <div class="relative min-w-[220px] flex-1 max-w-xs">
-                <input id="ac-search-input" type="text" placeholder="Mahalle veya ilçe ara..." value="${esc(state.searchQuery)}"
+              <div class="relative min-w-[220px] flex-1 sm:max-w-xs">
+                <input id="ac-search-input" type="search" aria-label="Mahalle veya ilçe ara" placeholder="Mahalle veya ilçe ara..." value="${esc(state.searchQuery)}"
                   class="w-full bg-surface border border-line rounded-lg pl-9 pr-3 py-2 text-xs text-ink placeholder-ink-3 focus:outline-none focus:border-accent-line" />
-                <i data-lucide="search" class="w-4 h-4 text-ink-3 absolute left-3 top-2.5"></i>
+                <i data-lucide="search" class="w-4 h-4 text-ink-3 absolute left-3 top-1/2 -translate-y-1/2"></i>
               </div>
 
               <div class="relative">
@@ -309,7 +309,7 @@
                 </select>
               </div>
 
-              <div class="flex items-center gap-1 bg-surface p-1 rounded-lg border border-line text-xs">
+              <div class="ac-risks flex items-center gap-1 bg-surface p-1 rounded-lg border border-line text-xs">
                 <button type="button" data-ac-risk="all"
                   class="px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${state.selectedRisk === 'all' ? 'bg-accent-solid text-white font-bold' : 'text-ink-3 hover:text-ink'}">
                   Tümü (${neighborhoods.length})
@@ -329,30 +329,30 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-1 bg-surface p-1 rounded-lg border border-line text-xs shrink-0">
-              <button type="button" data-ac-view="cards" title="Kart Görünümü"
+            <div class="ac-views flex items-center gap-1 bg-surface p-1 rounded-lg border border-line text-xs shrink-0">
+              <button type="button" data-ac-view="cards" aria-pressed="${state.viewMode === 'cards'}" title="Kart Görünümü"
                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${state.viewMode === 'cards' ? 'bg-accent-solid text-white shadow-sm' : 'text-ink-3 hover:text-ink'}">
                 <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
-                <span class="hidden sm:inline">Kartlar</span>
+                <span>Kartlar</span>
               </button>
-              <button type="button" data-ac-view="charts" title="Analiz Grafikleri"
+              <button type="button" data-ac-view="charts" aria-pressed="${state.viewMode === 'charts'}" title="Analiz Grafikleri"
                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${state.viewMode === 'charts' ? 'bg-accent-solid text-white shadow-sm' : 'text-ink-3 hover:text-ink'}">
                 <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
-                <span class="hidden sm:inline">Grafikler</span>
+                <span>Grafikler</span>
               </button>
-              <button type="button" data-ac-view="table" title="Detaylı Tablo Görünümü"
+              <button type="button" data-ac-view="table" aria-pressed="${state.viewMode === 'table'}" title="Detaylı Tablo Görünümü"
                 class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${state.viewMode === 'table' ? 'bg-accent-solid text-white shadow-sm' : 'text-ink-3 hover:text-ink'}">
                 <i data-lucide="table" class="w-3.5 h-3.5"></i>
-                <span class="hidden sm:inline">Tablo</span>
+                <span>Tablo</span>
               </button>
-              <button type="button" data-ac-view="simulator" title="Politika parametreleriyle senaryo simülatörü"
+              <button type="button" data-ac-view="simulator" aria-pressed="${state.viewMode === 'simulator'}" title="Politika parametreleriyle senaryo simülatörü"
                 class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
                   state.viewMode === 'simulator'
                     ? 'bg-warn-solid text-white shadow-sm ring-2 ring-warn-line'
                     : 'text-warn bg-warn-soft border border-warn-line'
                 }">
                 <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-                <span>What-If Simülatörü</span>
+                <span><span class="hidden sm:inline">What-If </span>Simülatör<span class="hidden sm:inline">ü</span></span>
               </button>
             </div>
           </div>
@@ -402,12 +402,12 @@
       }
       return `
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          ${filtered.map((n) => {
+          ${visible(filtered).map((n) => {
             const isSelected = selN.id === n.id;
             const badge = getRiskBadge(n.riskLevel);
             const isHigh = n.riskLevel === 'high' || n.activeLeaks > 0;
             return `
-              <div data-ac-card="${esc(n.id)}"
+              <div data-ac-card="${esc(n.id)}" tabindex="0"
                 class="p-5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 ${
                   isSelected ? 'bg-surface border-accent-line shadow-sm ring-2 ring-accent-line' : 'bg-surface border-line hover:border-accent-line'
                 }">
@@ -456,8 +456,17 @@
             `;
           }).join('')}
         </div>
+        ${moreButton(filtered)}
       `;
     }
+
+    // Telefonda 98 mahalle birden çizilmez; liste düğmeyle uzar
+    const LIST_STEP = 12;
+    const smallScreen = window.matchMedia('(max-width: 767px)');
+    const visible = (list) => (smallScreen.matches ? list.slice(0, state.listLimit || LIST_STEP) : list);
+    const moreButton = (list) => (visible(list).length < list.length
+      ? `<button type="button" id="ac-more" class="w-full mt-4 h-12 rounded-xl border border-line bg-surface text-sm font-semibold text-accent cursor-pointer">Daha fazla göster (${list.length - visible(list).length} mahalle)</button>`
+      : '');
 
     function getSortedForCharts(filtered) {
       return filtered.slice().sort((a, b) => {
@@ -588,14 +597,14 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-200/30 text-ink">
-                ${filtered.map((n) => {
+                ${visible(filtered).map((n) => {
                   const badge = getRiskBadge(n.riskLevel);
                   const isSelected = selN.id === n.id;
                   return `
-                    <tr data-ac-row="${esc(n.id)}" class="transition-colors cursor-pointer ${isSelected ? 'bg-accent-soft font-semibold' : 'hover:bg-muted'}">
-                      <td class="py-3 px-4 font-bold text-ink flex items-center gap-1.5">
+                    <tr data-ac-row="${esc(n.id)}" tabindex="0" class="transition-colors cursor-pointer ${isSelected ? 'bg-accent-soft font-semibold' : 'hover:bg-muted'}">
+                      <td class="py-3 px-4 font-bold text-ink"><span class="flex items-center gap-1.5">
                         <i data-lucide="map-pin" class="w-3.5 h-3.5 text-accent"></i>
-                        <span>${esc(n.name)}</span>
+                        <span>${esc(n.name)}</span></span>
                       </td>
                       <td class="py-3 px-4 text-ink-2">${esc(n.district)}</td>
                       <td class="py-3 px-4">${formatNum(n.population)}</td>
@@ -627,6 +636,7 @@
             </table>
           </div>
         </div>
+        ${moreButton(filtered)}
       `;
     }
 
@@ -942,6 +952,17 @@
     }
 
     function bindEvents() {
+      document.getElementById('ac-more')?.addEventListener('click', () => {
+        const next = visible(getFilteredNeighborhoods()).length;
+        state.listLimit = next + LIST_STEP;
+        draw();
+        container.querySelectorAll('[data-ac-card], [data-ac-row]')[next]?.focus({ preventScroll: true });
+      });
+      container.querySelectorAll('[data-ac-card], [data-ac-row]').forEach((el) => {
+        el.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' && ev.target === el) el.click();
+        });
+      });
       document.getElementById('ac-hero-open-map')?.addEventListener('click', () => {
         if (state.selectedNeighborhood) {
           onFocusMap(state.selectedNeighborhood.coordinates);
@@ -950,11 +971,13 @@
 
       document.getElementById('ac-search-input')?.addEventListener('input', (e) => {
         state.searchQuery = e.target.value;
+        state.listLimit = 0;
         draw(e.target.selectionStart);
       });
 
       document.getElementById('ac-district-select')?.addEventListener('change', (e) => {
         state.selectedDistrict = e.target.value;
+        state.listLimit = 0;
         if (state.selectedDistrict !== 'all') {
           const firstMatch = neighborhoods.find((n) => normalizeKey(n.district) === normalizeKey(state.selectedDistrict));
           if (firstMatch) state.selectedNeighborhood = firstMatch;
@@ -965,6 +988,7 @@
       container.querySelectorAll('[data-ac-risk]').forEach((btn) => {
         btn.addEventListener('click', () => {
           state.selectedRisk = btn.getAttribute('data-ac-risk');
+          state.listLimit = 0;
           draw();
         });
       });

@@ -63,16 +63,24 @@ $config = ['base' => basePath(), 'assets' => $scripts, 'titles' => array_map(sta
         'areaServed' => ['@type' => 'AdministrativeArea', 'name' => 'Manisa, Türkiye'],
     ],
 ]); ?>
-  <script nonce="<?= cspNonce() ?>">window.SUYUM = <?= json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>;</script>
+  <script nonce="<?= cspNonce() ?>">document.documentElement.classList.add('js'); window.SUYUM = <?= json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?>;</script>
   <script defer src="<?= e(asset('assets/vendor/lucide/lucide.min.js')) ?>"></script>
   <script defer src="<?= e(asset('assets/js/api.js')) ?>"></script>
   <script defer src="<?= e(asset('assets/js/app.js')) ?>"></script>
+<?php if (empty($_COOKIE['suyum_oturum'])): // oturum yoksa giriş ekranı gelecek; betiği beklemeden indir ?>
+  <link rel="preload" as="script" nonce="<?= cspNonce() ?>" href="<?= e($scripts['assets/js/auth.js']) ?>">
+<?php endif; ?>
 </head>
 <body class="bg-canvas text-ink">
   <div id="app-root">
-    <!-- Betik yüklenene kadar ve arama motorları için -->
+    <!-- Yazılar arama motorları ve JavaScript'siz tarayıcılar için; betik varken yerine açılış görünümü durur -->
     <main class="civic-hero min-h-screen">
-      <div class="max-w-3xl mx-auto px-6 py-16 space-y-5">
+      <div class="boot" role="status" aria-label="SuyumGüvende yükleniyor">
+        <span class="civic-brand-mark"><?= infoIcon('droplet') ?></span>
+        <strong class="font-display">SuyumGüvende</strong>
+        <span class="boot-bar"></span>
+      </div>
+      <div class="boot-text max-w-3xl mx-auto px-6 py-16 space-y-5">
         <p class="civic-hero-eyebrow text-xs font-bold uppercase">SuyumGüvende · Pilot proje</p>
         <h1 class="font-display text-3xl font-extrabold text-white">Manisa'nın suyunu birlikte koruyoruz</h1>
         <p class="text-white/85"><?= e($meta['description']) ?></p>

@@ -71,6 +71,7 @@ Proje klasörünü `htdocs` veya `www` dizinine kopyalayın. Kök dizindeki `.ht
 | `SUYUM_SITE_URL` | Canonical, Open Graph ve sitemap adreslerinde kullanılan site adresi |
 | `SUYUM_AUTH_SECRET` | Oturum ve kod imzalarının anahtarı |
 | `SUYUM_MUNICIPALITY_PASSWORD`, `SUYUM_ADMIN_PASSWORD` | İlk kurulumda oluşan belediye ve yönetici hesaplarının şifresi |
+| `SUYUM_ADMIN_USERNAME` | İlk kurulumda oluşan yönetici hesabının kullanıcı adı; yazılmazsa `admin` |
 | `SUYUM_ADMIN_EMAIL` | Yönetici hesabının gerçek e-postası; yazılmazsa şifre sıfırlama kodu gönderilmez |
 | `SUYUM_DB_JOURNAL=DELETE` | Ağ diski kullanan paylaşımlı sunucular için SQLite günlük modu |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Doğrulama e-postaları |

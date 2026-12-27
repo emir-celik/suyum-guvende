@@ -237,6 +237,7 @@ function checkRateLimit(PDO $pdo, string $action, int $maxAttempts, int $windowS
     $stmt = $pdo->prepare('SELECT Sayac, PencereBaslangic FROM RateLimit WHERE Anahtar = ?');
     $stmt->execute([$key]);
     $row = $stmt->fetch();
+    $stmt->closeCursor(); // açık okuma kalırsa eşzamanlı istekte yazma "database is locked" verir
 
     if (!$row || ($now - (int) $row['PencereBaslangic']) >= $windowSeconds) {
         $pdo->prepare('INSERT INTO RateLimit (Anahtar, Sayac, PencereBaslangic) VALUES (?, 1, ?) ON CONFLICT(Anahtar) DO UPDATE SET Sayac = 1, PencereBaslangic = excluded.PencereBaslangic')

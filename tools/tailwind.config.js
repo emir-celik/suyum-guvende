@@ -1,6 +1,8 @@
 // CSS'i yeniden üretmek için (proje kökünde, yalnızca sınıf eklenip çıkarıldığında gerekir):
 //   npx tailwindcss@3.4.17 -c tools/tailwind.config.js -i tools/tailwind.css -o assets/css/tailwind.min.css --minify
 module.exports = {
+  // Dokunmatik ekranda hover biçimleri dokunduktan sonra takılı kalmasın
+  future: { hoverOnlyWhenSupported: true },
   content: ['./assets/js/*.js', './index.php', './includes/pages.php'],
   theme: {
     extend: {

@@ -160,6 +160,60 @@
     renderShell();
   }
 
+  // ---- Telefon ve tablette açılır menü ----
+  function closeMenu(returnFocus = false) {
+    const btn = document.getElementById('hdr-menu');
+    if (btn?.getAttribute('aria-expanded') !== 'true') return;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', 'Menüyü aç');
+    document.getElementById('mobile-menu').hidden = true;
+    document.getElementById('menu-backdrop').hidden = true;
+    document.documentElement.classList.remove('menu-open');
+    if (returnFocus) btn.focus();
+  }
+
+  function openMenu() {
+    const btn = document.getElementById('hdr-menu');
+    const menu = document.getElementById('mobile-menu');
+    btn.setAttribute('aria-expanded', 'true');
+    btn.setAttribute('aria-label', 'Menüyü kapat');
+    menu.hidden = false;
+    document.getElementById('menu-backdrop').hidden = false;
+    document.documentElement.classList.add('menu-open');
+    // Üstteki bant sayfayla kaydığından menünün boyu açıldığı yere göre hesaplanır
+    menu.style.maxHeight = `calc(100dvh - ${Math.round(menu.getBoundingClientRect().top)}px)`;
+    (menu.querySelector('[aria-current="page"]') || menu.querySelector('button')).focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', (ev) => {
+    const btn = document.getElementById('hdr-menu');
+    if (btn?.getAttribute('aria-expanded') !== 'true') return;
+    if (ev.key === 'Escape') {
+      closeMenu(true);
+      return;
+    }
+    if (ev.key !== 'Tab') return;
+    // Odak menü ile onu açan düğme arasında döner
+    const items = [btn, ...document.querySelectorAll('#mobile-menu button, #mobile-menu a')];
+    const i = items.indexOf(document.activeElement);
+    ev.preventDefault();
+    items[(i + (ev.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+  });
+  window.matchMedia('(min-width: 1024px)').addEventListener('change', () => closeMenu());
+
+  async function logout() {
+    closeMenu();
+    stopTelemetry();
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch (e) {
+      window.alert('Çıkış yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.');
+      return;
+    }
+    appState.activeTab = 'watermap';
+    loadAndRenderApp();
+  }
+
   // Sekme başlıkları: büyük karşılama alanı yalnız Harita'da görünür
   const PAGE_INTRO = {
     aquaguard: ['Evim & Sayaç', 'Evinizin su tüketimini izleyin, olası tesisat kaçaklarını erkenden fark edin.'],
@@ -348,6 +402,7 @@
   }
 
   function renderShell() {
+    closeMenu();
     const isMuni = appState.session?.role === 'municipality';
     if (!isMuni && (appState.activeTab === 'admin' || appState.activeTab === 'cost')) {
       appState.activeTab = 'watermap';
@@ -390,6 +445,10 @@
         <span>${t.label}</span>
       </button>`;
 
+    const menuBtn = (t) => `
+      <li><button type="button" data-nav-tab="${t.id}" ${appState.activeTab === t.id ? 'aria-current="page"' : ''} class="menu-link">
+        <i data-lucide="${t.icon}" class="w-5 h-5"></i><span>${t.label}</span></button></li>`;
+
     const isHome = !PAGE_INTRO[appState.activeTab];
     const [pageTitle, pageText] = PAGE_INTRO[appState.activeTab] || [];
     const stat = (attrs, value, label) => (attrs
@@ -398,7 +457,7 @@
     const pageIntro = isHome ? '' : `
         <section class="civic-page-intro" aria-labelledby="page-title">
           <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <h1 id="page-title" class="font-display text-xl sm:text-2xl font-extrabold leading-tight text-ink">${esc(pageTitle)}</h1>
+            <h1 id="page-title" class="font-display text-xl font-extrabold leading-tight text-ink">${esc(pageTitle)}</h1>
             <p class="mt-1 text-sm text-ink-3">${esc(pageText)}</p>
             ${appState.activeTab === 'admin' ? `
               <div class="civic-stats">
@@ -481,6 +540,7 @@
           </div>
         </div>
 
+        <div id="menu-backdrop" hidden></div>
         <header class="sticky top-0 z-50 bg-surface border-b border-line shadow-soft">
           <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex items-center justify-between h-16 gap-3">
@@ -500,7 +560,7 @@
                   <span class="hidden sm:inline">Konumla Kaçak Bildir</span>
                   <span class="sm:hidden">Bildir</span>
                 </button>
-                <div class="flex items-center gap-2 pl-2 sm:pl-3 border-l border-line">
+                <div class="hdr-user flex items-center gap-2 pl-2 sm:pl-3 border-l border-line">
                   <span class="hidden md:flex items-center gap-2.5">
                     <span class="flex h-9 w-9 items-center justify-center rounded-full ${isMuni ? 'bg-accent-solid text-white' : 'bg-accent-soft text-accent'} text-xs font-bold">${esc(initials)}</span>
                     <span class="leading-tight">
@@ -515,11 +575,31 @@
                     <span class="hidden lg:inline">Çıkış</span>
                   </button>
                 </div>
+                <button type="button" id="hdr-menu" aria-label="Menüyü aç" aria-expanded="false" aria-controls="mobile-menu" class="tap items-center justify-center rounded-lg border border-line bg-surface text-ink cursor-pointer">
+                  <i data-lucide="menu" class="menu-ic-open w-5 h-5"></i>
+                  <i data-lucide="x" class="menu-ic-close w-5 h-5"></i>
+                </button>
               </div>
             </div>
           </div>
 
-          <nav aria-label="Ana menü" class="border-t border-line">
+          <nav id="mobile-menu" aria-label="Menü" hidden>
+            <div class="menu-user">
+              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${isMuni ? 'bg-accent-solid text-white' : 'bg-accent-soft text-accent'} text-sm font-bold">${esc(initials)}</span>
+              <span class="min-w-0">
+                <span class="block text-[15px] font-bold text-ink truncate">${esc(fullName)}</span>
+                <span class="block text-xs font-semibold ${isMuni ? 'text-accent' : 'text-ok'}">${roleLabel}</span>
+              </span>
+            </div>
+            <ul class="menu-list">${citizenTabs.map(menuBtn).join('')}</ul>
+            ${muniTabs.length ? `<p class="menu-title">Belediye</p><ul class="menu-list">${muniTabs.map(menuBtn).join('')}</ul>` : ''}
+            <div class="menu-foot">
+              <a href="tel:185" class="menu-link"><i data-lucide="phone" class="w-5 h-5"></i><span>ALO 185 · Su arıza hattı</span></a>
+              <button type="button" id="menu-logout" class="menu-link text-bad"><i data-lucide="log-out" class="w-5 h-5"></i><span>Çıkış Yap</span></button>
+            </div>
+          </nav>
+
+          <nav aria-label="Ana menü" class="hdr-tabs border-t border-line">
             <div id="main-nav" class="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 flex items-stretch overflow-x-auto no-scrollbar">
               ${citizenTabs.map(navBtn).join('')}
               ${muniTabs.length ? `
@@ -554,7 +634,7 @@
                   <div>
                     <p class="text-[11px] font-bold uppercase tracking-wider text-ink-3">Manisa Su Dengesi</p>
                     <p class="text-sm font-semibold text-ink">Verilen suyun nereye gittiği</p>
-                    <p class="mt-1.5 inline-flex flex-wrap items-center gap-x-1.5 rounded-full border border-warn-line bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">Pilot Senaryo Verisi · <a class="underline" href="${esc(BASE)}/metodoloji">Kaynaklar</a></p>
+                    <p class="mt-1.5 inline-flex flex-wrap items-center gap-x-1.5 rounded-full border border-warn-line bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">Pilot Senaryo Verisi · <a class="tap-grow underline" href="${esc(BASE)}/metodoloji">Kaynaklar</a></p>
                   </div>
                   <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><i data-lucide="activity" class="w-4 h-4"></i></span>
                 </div>
@@ -562,7 +642,7 @@
                   <div class="h-full bg-accent-solid" style="width:${100 - b.lossPercentage}%"></div>
                   <div class="h-full bg-bad-solid" style="width:${b.lossPercentage}%"></div>
                 </div>
-                <dl class="divide-y divide-[color:var(--line)] rounded-lg border border-line text-sm">
+                <dl class="civic-balance divide-y divide-[color:var(--line)] rounded-lg border border-line text-sm">
                   <div class="flex items-center justify-between gap-3 px-3 py-2">
                     <dt class="flex items-center gap-2 whitespace-nowrap text-ink-2"><span class="h-2.5 w-2.5 rounded-sm bg-muted border border-line-strong"></span>Verilen</dt>
                     <dd class="font-bold text-ink whitespace-nowrap">${formatLitresShort(b.waterSuppliedLitres)}</dd>
@@ -656,7 +736,7 @@
           <div id="module-container" class="scroll-mt-32" tabindex="-1" style="min-height:${keepHeight}px"></div>
 
           <!-- Vatandaş ↔ Belediye ortak süreç -->
-          <section class="mt-14 pt-10 border-t border-line space-y-8" aria-labelledby="process-title">
+          <section class="civic-process ${isHome ? '' : 'only-wide'} mt-14 pt-10 border-t border-line space-y-8" aria-labelledby="process-title">
             <div class="max-w-2xl">
               <p class="text-[11px] font-bold uppercase tracking-wider text-accent">Birlikte çalışan şehir</p>
               <h2 id="process-title" class="font-display mt-1 text-2xl font-extrabold text-ink">Bildiriminiz nasıl çözülüyor?</h2>
@@ -782,17 +862,13 @@
       appState.showOutagesList = !appState.showOutagesList;
       renderShell();
     });
-    document.getElementById('hdr-logout')?.addEventListener('click', async () => {
-      stopTelemetry();
-      try {
-        await apiFetch('/auth/logout', { method: 'POST' });
-      } catch (e) {
-        window.alert('Çıkış yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.');
-        return;
-      }
-      appState.activeTab = 'watermap';
-      loadAndRenderApp();
+    document.getElementById('hdr-logout')?.addEventListener('click', logout);
+    document.getElementById('menu-logout')?.addEventListener('click', logout);
+    document.getElementById('hdr-menu')?.addEventListener('click', (ev) => {
+      if (ev.currentTarget.getAttribute('aria-expanded') === 'true') closeMenu(true);
+      else openMenu();
     });
+    document.getElementById('menu-backdrop')?.addEventListener('click', () => closeMenu(true));
 
     const nav = document.getElementById('main-nav');
     const updateNavHint = () => nav.classList.toggle('scroll-hint', nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 8);
@@ -1087,7 +1163,7 @@
               <h3 class="text-base font-bold text-ink">Bildirim Kaydedildi</h3>
               <p class="text-xs text-ink-2"><strong>${esc(submittedInfo.neighborhood)}</strong> için ihbarınız alındı ve haritaya eklendi. İhbar numarası: <code class="font-mono">${esc(submittedInfo.id)}</code></p>
               <p class="text-xs text-ink-3">Bu bir pilot bildirimdir. Acil durumda ayrıca <a href="tel:185" class="font-bold text-accent underline">ALO 185</a>'i arayın.</p>
-              <div class="flex justify-center gap-2 pt-2">
+              <div class="flex flex-wrap justify-center gap-2 pt-2">
                 <button type="button" id="rm-goto-mine" class="px-4 py-2 rounded-xl border border-accent-line bg-accent-soft text-xs font-semibold text-accent cursor-pointer">Durumu İzle</button>
                 <button type="button" id="rm-new-report" class="px-4 py-2 rounded-xl border border-line text-xs font-medium text-ink-2 hover:bg-muted cursor-pointer">Yeni İhbar</button>
                 <button type="button" id="rm-done-close" class="px-4 py-2 rounded-xl bg-accent-solid text-white text-xs font-semibold cursor-pointer">Kapat</button>
@@ -1104,9 +1180,9 @@
       }
 
       modalRoot.innerHTML = `
-        <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto">
-          <div class="w-full max-w-xl rounded-2xl border border-line bg-surface overflow-hidden shadow-2xl animate-fade-in my-6">
-            <div class="relative h-24 bg-cover bg-center flex items-end p-5" style="background-image: linear-gradient(to top, rgba(10,76,82,0.92), rgba(10,76,82,0.35)), url('${asset('public/images/leak-report-bg.webp')}');">
+        <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-3 sm:p-4">
+          <div class="modal-box w-full max-w-xl rounded-2xl border border-line bg-surface shadow-2xl animate-fade-in">
+            <div class="modal-top relative h-24 bg-cover bg-center flex items-end p-5" style="background-image: linear-gradient(to top, rgba(10,76,82,0.92), rgba(10,76,82,0.35)), url('${asset('public/images/leak-report-bg.webp')}');">
               <div class="flex items-center justify-between w-full text-white">
                 <div>
                   <span class="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white/95">ALO 185 · Mahalle Bildirimi</span>
@@ -1115,7 +1191,7 @@
                 <button type="button" id="rm-close" aria-label="Kapat" class="tap tap-icon rounded-full bg-black/25 hover:bg-black/45 text-white cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
               </div>
             </div>
-            <div class="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
+            <div class="modal-scroll p-5 space-y-3.5">
             ${modalErr ? `<div role="alert" class="rounded-xl border border-bad-line bg-bad-soft px-3.5 py-2 text-xs text-bad">${esc(modalErr)}</div>` : ''}
             <form id="rm-form" class="space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1155,7 +1231,7 @@
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <input id="rm-street" type="text" aria-label="Sokak, kapı numarası veya tarif" placeholder="Sokak / Kapı No / Tarif" class="flex-1 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
+                <input id="rm-street" type="text" aria-label="Sokak, kapı numarası veya tarif" placeholder="Sokak / Kapı No / Tarif" class="flex-1 min-w-0 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-ink" />
                 <button type="button" id="rm-gps" class="px-3 py-2 rounded-xl border border-accent-line bg-accent-soft text-accent text-xs font-semibold shrink-0 cursor-pointer">
                   ${gpsAccuracy ? `GPS Alındı ✓ (${fmtAcc(gpsAccuracy)})` : 'Konumumu Al'}
                 </button>
@@ -1166,7 +1242,7 @@
               <div class="space-y-1">
                 <div class="flex items-center justify-between text-[11px] text-ink-3">
                   <span>Haritaya tıklayarak veya iğneyi sürükleyerek tam noktayı seçin:</span>
-                  <span id="rm-pin-label" class="font-mono text-accent">${initLat.toFixed(5)}, ${initLng.toFixed(5)}</span>
+                  <span id="rm-pin-label" class="font-mono text-accent whitespace-nowrap shrink-0 ml-2">${initLat.toFixed(5)}, ${initLng.toFixed(5)}</span>
                 </div>
                 <div id="rm-mini-map" class="w-full h-56 rounded-xl border border-line overflow-hidden"></div>
               </div>

@@ -1063,7 +1063,7 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-1 p-1 rounded-full border border-line bg-surface-2 overflow-x-auto no-scrollbar">
+            <div data-tab-strip class="cost-tabs flex items-center gap-1 p-1 rounded-full border border-line bg-surface-2 overflow-x-auto no-scrollbar">
               ${subTabs.map((t) => `
                 <button type="button" data-cost-tab="${t.id}"
                   class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${

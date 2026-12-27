@@ -223,6 +223,43 @@
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       window.lucide.createIcons({ root });
     }
+    labelTables(root);
+    revealActiveTab(root);
+  }
+
+  /** Telefonda tablo satırları karta döner; her hücre sütun başlığını data-label ile taşır (style.css: .tbl-stack). */
+  function labelTables(root) {
+    root.querySelectorAll('table:not(.tbl-stack)').forEach((table) => {
+      const heads = Array.from(table.querySelectorAll('thead th'), (th) => th.textContent.trim());
+      if (!heads.length) return;
+      table.classList.add('tbl-stack');
+      // display:block tablo anlamını sildiği için roller açıkça yazılır
+      table.setAttribute('role', 'table');
+      table.querySelectorAll('tr').forEach((tr) => tr.setAttribute('role', 'row'));
+      table.querySelectorAll('th').forEach((th) => th.setAttribute('role', 'columnheader'));
+      table.querySelectorAll('tbody tr').forEach((tr) => {
+        Array.from(tr.cells).forEach((td, i) => {
+          td.setAttribute('role', 'cell');
+          if (td.colSpan === 1) td.dataset.label = heads[i] || '';
+        });
+      });
+    });
+  }
+
+  /** Yana kayan sekme şeridinde açık sekmeyi görünür yapar ve devamı varsa solma gösterir. */
+  function revealActiveTab(root) {
+    const strips = root.matches?.('[data-tab-strip]') ? [root] : root.querySelectorAll('[data-tab-strip]');
+    strips.forEach((strip) => {
+      const hint = () => strip.classList.toggle('scroll-hint', strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 8);
+      if (!strip.dataset.hinted) {
+        strip.dataset.hinted = '1';
+        strip.addEventListener('scroll', hint, { passive: true });
+        new ResizeObserver(hint).observe(strip);
+      }
+      const active = strip.querySelector('[aria-pressed="true"], .bg-accent-solid');
+      if (active && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = active.offsetLeft - strip.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+      hint();
+    });
   }
 
   /** Sunucudaki UTC zaman damgasını yerel saatle yazar: "9 Ara 2026 09:49" */

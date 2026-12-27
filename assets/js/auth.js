@@ -149,7 +149,7 @@
                   </p>
                 </div>
 
-                <ul class="lg:hidden grid gap-1.5 text-xs text-white/90">
+                <ul class="auth-points lg:hidden grid gap-1.5 text-xs text-white/90">
                   <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>İhbarlarınızı tek listede izleyin</li>
                   <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Evdeki gizli sızıntıyı faturadan önce görün</li>
                   <li class="flex gap-2"><i data-lucide="check" class="w-3.5 h-3.5 mt-0.5 shrink-0"></i>Ücretsiz, kart bilgisi istenmez</li>
@@ -260,7 +260,7 @@
                 </label>
                 <div class="relative">
                   <i data-lucide="mail" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                  <input id="login-email" type="text" autocomplete="username" value="${esc(state.loginEmail)}"
+                  <input id="login-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" value="${esc(state.loginEmail)}"
                     placeholder="ornek@eposta.com"
                     class="${inputCls}" required />
                 </div>
@@ -272,7 +272,7 @@
                 </label>
                 <div class="relative">
                   <i data-lucide="user-check" class="w-4 h-4 text-ink-3 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                  <input id="login-muni-user" type="text" value="${esc(state.muniUsername)}" placeholder="Görevli kullanıcı adınız" autocomplete="username"
+                  <input id="login-muni-user" type="text" autocapitalize="none" spellcheck="false" value="${esc(state.muniUsername)}" placeholder="Görevli kullanıcı adınız" autocomplete="username"
                     class="${inputCls}" />
                 </div>
               </div>
@@ -482,7 +482,7 @@
           </div>
           <div>
             <label for="reset-code" class="block text-xs font-semibold text-ink-2 mb-1.5">6 Haneli Sıfırlama Kodu</label>
-            <input id="reset-code" type="text" inputmode="numeric" maxlength="6" value="${esc(state.resetCode)}" placeholder="123456"
+            <input id="reset-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="${esc(state.resetCode)}" placeholder="123456"
               class="w-full px-4 py-2.5 rounded-xl bg-surface-2 border border-line text-center text-lg font-bold tracking-[0.4em] text-accent focus:bg-surface focus:border-accent-line" required />
           </div>
           <div>

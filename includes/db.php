@@ -402,7 +402,7 @@ function initSchemaAndSeed(PDO $pdo): void
         $muniPw = envVal('SUYUM_MUNICIPALITY_PASSWORD') ?: ($production ? bin2hex(random_bytes(16)) : 'belediye123');
         $adminPw = envVal('SUYUM_ADMIN_PASSWORD') ?: ($production ? bin2hex(random_bytes(16)) : 'admin123');
         $insUser->execute(['belediye', 'MASKİ Operasyon', 'belediye@manisa.bel.tr', password_hash($muniPw, PASSWORD_DEFAULT), 'belediye', $now]);
-        $insUser->execute(['admin', 'Sistem Yöneticisi', envVal('SUYUM_ADMIN_EMAIL', 'admin@manisa.bel.tr'), password_hash($adminPw, PASSWORD_DEFAULT), 'yonetici', $now]);
+        $insUser->execute([envVal('SUYUM_ADMIN_USERNAME') ?: 'admin', 'Sistem Yöneticisi', envVal('SUYUM_ADMIN_EMAIL', 'admin@manisa.bel.tr'), password_hash($adminPw, PASSWORD_DEFAULT), 'yonetici', $now]);
 
         $insIlce = $pdo->prepare('INSERT INTO Ilce (Ad, VerilenM3, OlculenM3) VALUES (?, ?, ?)');
         $ilceIds = [];
