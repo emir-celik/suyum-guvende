@@ -131,8 +131,8 @@ flowchart LR
     API --> CALC
     API --> DB
     DB <--> SQLITE
-    DB <--|"First-run seed"| JSON
-    UI <--|"Map boundaries"| JSON
+    JSON -->|"First-run seed"| DB
+    JSON -->|"Map boundaries"| UI
 ```
 
 ### Request lifecycle
@@ -448,7 +448,7 @@ Harici bir framework veya ağır bağımlılık gerektirmeden **HTML5 + Tailwind
 2. [Hızlı Kurulum ve Çalıştırma (`başlat.bat`)](#2-hızlı-kurulum-ve-çalıştırma-başlatbat)
 3. [Demo Hesaplar ve Kullanıcı Rolleri](#3-demo-hesaplar-ve-kullanıcı-rolleri)
 4. [Sistem Mimarisi ve Çalışma Mantığı](#4-sistem-mimarisi-ve-çalışma-mantığı)
-5. [Uygulama Modülleri ve İşleyişi](#5-uygulama-modülleri-ve-işleyişi)
+5. [Uygulama Modülleri ve İşleyişi](#5-uygulama-modülleri-ve-i̇şleyişi)
 6. [Matematiksel Modeller ve Algoritmalar](#6-matematiksel-modeller-ve-algoritmalar)
 7. [Veritabanı Yapısı ve ER Diyagramı](#7-veritabanı-yapısı-ve-er-diyagramı)
 8. [Güvenlik ve Kimlik Doğrulama Mantığı](#8-güvenlik-ve-kimlik-doğrulama-mantığı)
@@ -565,8 +565,8 @@ flowchart LR
     API --> CALC
     API --> DB
     DB <--> SQLITE
-    DB <--|"İlk Kurulum Seed"| JSON
-    UI <--|"Harita Sınırları"| JSON
+    JSON -->|"İlk Kurulum Seed"| DB
+    JSON -->|"Harita Sınırları"| UI
 ```
 
 ### İstek Yaşam Döngüsü (Request Lifecycle)
